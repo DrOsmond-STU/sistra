@@ -1,3 +1,4 @@
+import SpreadPanel, { SpreadChips, useSpreadCounts } from "../components/Spread";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiTab, ChannelCms, PackageTab, PressTab, SmartSchedule, UptimeTab } from "./DistributionKak";
@@ -16,6 +17,7 @@ export default function DistributionPage() {
   const { hasRole } = useAuth();
   const channels = useLoad(() => api<ChannelInfo[]>("/m7/channels"), []);
   const ready = useLoad(() => api<Card[]>("/m7/ready"), []);
+  const counts = useSpreadCounts((ready.data ?? []).filter((d) => d.status === "tayang").map((d) => d.id));
   const [sel, setSel] = useState<Card | null>(null);
   const [dist, setDist] = useState<Distribution[]>([]);
   const [scope, setScope] = useState<Scope>("semua");
@@ -100,6 +102,8 @@ export default function DistributionPage() {
         <Tile label="Naskah siap salur" value={ready.data?.filter((d) => d.status === "disetujui").length ?? "-"} foot="status disetujui, belum tayang" />
       </div>
 
+      <SpreadPanel days={30} title="Sebaran penayangan 30 hari terakhir" />
+
       <div className="split" style={{ gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.1fr)" }}>
         <div className="card table-wrap" style={{ maxHeight: 640, overflowY: "auto" }}>
           <h2>Naskah disetujui & tayang</h2>
@@ -109,7 +113,7 @@ export default function DistributionPage() {
               <thead><tr><th>Naskah</th><th>Status</th><th className="num">Kanal</th></tr></thead>
               <tbody>{ready.data.map((d) => (
                 <tr key={d.id} className={`clickable${sel?.id === d.id ? " selected" : ""}`} onClick={() => { setSel(d); setMsg(null); }}>
-                  <td><b>{d.title}</b><div className="small muted">{FORMAT_LABEL[d.format] ?? d.format}{d.province_name ? ` · ${d.province_name}` : ""}</div></td>
+                  <td><b>{d.title}</b><div className="small muted">{FORMAT_LABEL[d.format] ?? d.format}{d.province_name ? ` · ${d.province_name}` : ""}</div>{d.status === "tayang" && <SpreadChips id={d.id} c={counts[d.id]} />}</td>
                   <td><span className="chip">{STATUS_DRAFT[d.status]}</span></td>
                   <td className="num small">{d.distributed ?? 0}{d.failed ? <div style={{ color: "var(--danger)" }}>{d.failed} gagal</div> : null}</td>
                 </tr>
@@ -123,6 +127,7 @@ export default function DistributionPage() {
           {sel && (
             <div className="card stack" style={{ gap: 10 }}>
               <div className="row between"><h2 style={{ margin: 0 }}>{sel.title}</h2><span className="chip">{STATUS_DRAFT[sel.status]}</span></div>
+              {sel.status === "tayang" && <SpreadPanel draftId={sel.id} compact title="Sebaran penayangan naskah ini" />}
               <div className="row">
                 {([["semua", `Semua (${ch.length})`], ["nasional", "Kanal nasional"], ["pilih", "Pilih kanal"]] as [Scope, string][]).map(([k, v]) => (
                   <label key={k} className="row small" style={{ gap: 4 }}><input type="radio" name="scope" checked={scope === k} onChange={() => setScope(k)} />{v}</label>

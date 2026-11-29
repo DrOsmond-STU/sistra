@@ -1,3 +1,4 @@
+import SpreadPanel from "../components/Spread";
 import { useEffect, useState } from "react";
 import { api, downloadFile } from "../api";
 import { useAuth } from "../auth";
@@ -83,6 +84,7 @@ export default function ReportsPage() {
             <div><h3>IEKP</h3>{r.content.iekp.map((k) => <div key={k.issue} className="row small" style={{ gap: 8 }}><span style={{ width: 220 }}>{k.issue}</span><div className="meter" style={{ flex: 1 }}><span style={{ width: `${k.score}%` }} /></div><b>{k.score}</b></div>)}</div>
             <div className="table-wrap"><h3>Kanal dengan tayangan tertinggi</h3><table><thead><tr><th>Kanal</th><th className="num">Kirim</th><th className="num">Tayangan</th><th className="num">Gagal</th></tr></thead>
               <tbody>{r.content.channels_top.map((x) => <tr key={String(x[0])}><td>{x[0]}</td><td className="num">{x[1]}</td><td className="num">{nf.format(Number(x[2]))}</td><td className="num">{x[3]}</td></tr>)}</tbody></table></div>
+            <SpreadPanel since={r.period_start} until={r.period_end} title="Sebaran penayangan pada periode laporan" />
             {!!r.content.alerts.length && <div><h3>Perlu perhatian</h3><ul>{r.content.alerts.map((a) => <li key={a}>{a}</li>)}</ul></div>}
           </div>
         )}

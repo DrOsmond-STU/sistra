@@ -176,14 +176,14 @@ function register_routes_kak_m7(Router $r): void
     $r->add('GET', '/api/m7/media-partners', function () {
         current_user();
         send_json(array_map(fn($m) => ['id' => (int)$m['id'], 'name' => $m['name'], 'type' => $m['type'], 'province_name' => province_name($m['province_code']) ?? 'Nasional', 'contact' => $m['contact'],
-            'active' => (bool)$m['active'], 'downloads' => (int)val('SELECT COUNT(*) FROM press_downloads WHERE partner_id = ?', [$m['id']])], all('SELECT * FROM media_partners WHERE active = 1 ORDER BY type, name LIMIT 200')));
+            'active' => (bool)$m['active'], 'url' => $m['url'] ?? '', 'pickups' => (int)val('SELECT COUNT(*) FROM media_pickups WHERE partner_id = ?', [$m['id']]), 'downloads' => (int)val('SELECT COUNT(*) FROM press_downloads WHERE partner_id = ?', [$m['id']])], all('SELECT * FROM media_partners WHERE active = 1 ORDER BY type, name LIMIT 200')));
     });
     $r->add('POST', '/api/m7/media-partners', function () {
         $u = require_roles('operator', 'redaktur');
         $b = json_body();
         $t = (string)($b['type'] ?? ''); if (!in_array($t, ['cetak', 'tv', 'radio', 'daring'], true)) fail(422, 'Jenis media tidak dikenal');
         $id = insert('media_partners', ['name' => trim(str_field($b, 'name', 3, 160)), 'type' => $t, 'province_code' => isset(PROVINCES[$b['province_code'] ?? '']) ? $b['province_code'] : null,
-            'contact' => mb_substr(trim((string)($b['contact'] ?? '')), 0, 160), 'active' => 1, 'created_at' => now_iso()]);
+            'contact' => mb_substr(trim((string)($b['contact'] ?? '')), 0, 160), 'url' => spread_http(trim((string)($b['url'] ?? ''))) ?? '', 'active' => 1, 'created_at' => now_iso()]);
         audit_record($u, 'media_mitra.tambah', 'media_partner', $id);
         send_json(['id' => $id], 201);
     });
@@ -397,6 +397,7 @@ function register_routes_kak_m8(Router $r): void
             . docx_p('Isu prioritas', true, 26) . docx_table(['Isu', 'Naskah', 'Tayang', 'Komentar 7h', 'Negatif'], $c['issues'] ?? [])
             . docx_p('Indeks Efektivitas Komunikasi Publik (IEKP)', true, 26) . docx_table(['Isu', 'IEKP (0–100)'], array_map(fn($k) => [$k['issue'], (string)$k['score']], $c['iekp'] ?? []))
             . docx_p('Kanal dengan tayangan tertinggi', true, 26) . docx_table(['Kanal', 'Kirim', 'Tayangan', 'Gagal'], $c['channels_top'] ?? [])
+            . spread_report_docx((string)$x['period_start'], (string)$x['period_end'])
             . docx_p('Perlu perhatian', true, 26) . docx_p(implode("\n", array_map(fn($a) => "• $a", $c['alerts'] ?? [])) ?: '-')
             . docx_p('Diunduh oleh ' . $u['full_name'] . ' (' . $u['username'] . ') · ' . now_iso(), false, 16, '6F6E69');
         $data = build_docx($xml);

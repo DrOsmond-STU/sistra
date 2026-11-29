@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import DraftTools, { type DraftWithEditorial } from "../components/DraftTools";
 import RevisionDiff from "../components/RevisionDiff";
+import SpreadPanel from "../components/Spread";
 import { Prio, dueText, useBusy } from "../components/kit";
 import { Msg, useLoad } from "../components/ui";
 import { ACTION_LABEL, STATUS_DRAFT, fmtDateTime, toLocalInput } from "../format";
@@ -98,6 +99,7 @@ function Detail({ id, team, onClose, onChanged }: { id: number; team: Board["tea
           {canEdit && <div><button className="sm" onClick={() => setEdit({ title: d.title, body: d.body })}>Sunting naskah</button></div>}
         </>
       )}
+      {(d.status === "tayang" || d.status === "ditarik") && <SpreadPanel draftId={d.id} compact title={d.status === "ditarik" ? "Sebaran sebelum ditarik" : "Sebaran penayangan"} />}
 
       {d.allowed_actions.length > 0 && (
         <div className="card stack" style={{ gap: 8, padding: 12 }}>

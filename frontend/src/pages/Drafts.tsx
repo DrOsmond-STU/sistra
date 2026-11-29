@@ -1,3 +1,4 @@
+import SpreadPanel, { SpreadChips, useSpreadCounts } from "../components/Spread";
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -65,6 +66,7 @@ export default function DraftsPage() {
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const list = useLoad(() => api<Draft[]>("/drafts", { query: { status } }), [status]);
+  const counts = useSpreadCounts((list.data ?? []).filter((d) => d.status === "tayang" || d.status === "ditarik").map((d) => d.id));
   const channels = useLoad(() => api<Channel[]>("/channels"), []);
   const isAuthor = hasRole("redaktur", "produser", "analis");
 
@@ -132,7 +134,7 @@ export default function DraftsPage() {
               <thead><tr><th>Judul</th><th>Status</th><th>Penulis</th><th>Diperbarui</th></tr></thead>
               <tbody>{list.data.map((d) => (
                 <tr key={d.id} className={`clickable${sel?.id === d.id ? " selected" : ""}`} onClick={() => open(d.id)}>
-                  <td><b>{d.title}</b><div className="small muted">{d.kind}{d.ai_generated ? " · dibantu SISTRA AGENT" : ""}{d.province_name ? ` · ${d.province_name}` : ""}</div></td>
+                  <td><b>{d.title}</b><div className="small muted">{d.kind}{d.ai_generated ? " · dibantu SISTRA AGENT" : ""}{d.province_name ? ` · ${d.province_name}` : ""}</div>{(d.status === "tayang" || d.status === "ditarik") && <SpreadChips id={d.id} c={counts[d.id]} />}</td>
                   <td><span className="chip">{STATUS_DRAFT[d.status]}</span>{d.allowed_actions.length > 0 && <div className="small" style={{ color: "var(--accent)" }}>dapat Anda proses</div>}</td>
                   <td className="small">{d.author_name}</td>
                   <td className="small">{fmtDateTime(d.updated_at)}</td>
@@ -163,6 +165,7 @@ export default function DraftsPage() {
               ) : (
                 <div className="body-text">{sel.body}</div>
               )}
+              {(sel.status === "tayang" || sel.status === "ditarik") && <SpreadPanel draftId={sel.id} compact title="Sebaran penayangan" />}
               <dl className="kv">
                 <dt>Penulis</dt><dd>{sel.author_name}</dd>
                 <dt>Isu</dt><dd>{sel.issue_code ?? "-"}</dd>

@@ -29,6 +29,7 @@ require __DIR__ . '/pw_reset.php';
 require __DIR__ . '/seed_media.php';
 require __DIR__ . '/seed_photos.php';
 require __DIR__ . '/seed_fix.php';
+require __DIR__ . '/spread.php';
 
 /** Migrasi M4–M7 sekali per basis data (penanda di data_dir). Data contoh hanya ditanam pada basis data demo. */
 function ensure_m47(): void
@@ -70,6 +71,35 @@ function ensure_geo(): void
     try {
         if (is_file($mark)) return;
         tx(fn() => geo_fix_demo());
+        touch($mark);
+    } finally { flock($lock, LOCK_UN); fclose($lock); }
+}
+
+/** Tabel pemuatan media + kolom alamat situs media (penanda .spread-schema-v1); berlaku untuk semua basis data. */
+function ensure_spread_schema(): void
+{
+    $mark = data_dir() . '/.spread-schema-v1';
+    if (is_file($mark)) return;
+    $lock = fopen(data_dir() . '/.seed.lock', 'c');
+    flock($lock, LOCK_EX);
+    try {
+        if (is_file($mark)) return;
+        migrate_spread();
+        touch($mark);
+    } finally { flock($lock, LOCK_UN); fclose($lock); }
+}
+
+/** Data contoh sebaran penayangan (media, medsos, kanal web), sekali jalan setelah data contoh lain siap (penanda .spread-v1). */
+function ensure_spread(): void
+{
+    $mark = data_dir() . '/.spread-v1';
+    if (is_file($mark) || getenv('SISTRA_SEED_DEMO') === '0') return;
+    foreach (['.fix-v1', '.spread-schema-v1'] as $m) if (!is_file(data_dir() . "/$m")) return;
+    $lock = fopen(data_dir() . '/.seed.lock', 'c');
+    flock($lock, LOCK_EX);
+    try {
+        if (is_file($mark)) return;
+        if ((int)val('SELECT COUNT(*) FROM social_accounts') > 0) tx(fn() => seed_spread());
         touch($mark);
     } finally { flock($lock, LOCK_UN); fclose($lock); }
 }
@@ -157,9 +187,10 @@ function sistra_handle(): void
         ensure_password_reset(); // ringan; harus berlaku sebelum permintaan masuk diproses
         ensure_m47();
         ensure_kak();
+        ensure_spread_schema();
         // Penanaman data demo massal hanya pada permintaan baca di luar proses masuk, dengan anggaran waktu kecil,
         // agar tidak pernah menahan login.
-        if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); }
+        if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); ensure_spread(); }
         ensure_geo();
         $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($len > ini_bytes((string)ini_get('post_max_size'))) fail(413, 'Permintaan melebihi batas ukuran unggah server');
@@ -169,6 +200,7 @@ function sistra_handle(): void
         register_routes_kak($router);
         register_routes_crud($router);
         register_routes_geo($router);
+        register_routes_spread($router);
         $pdo = db();
         $writes = $method !== 'GET' || preg_match('#^/api/(documents/\d+(/versions/\d+/download)?|audit/verify|reports(/\d+/docx)?|m7/queue|m7/channels/[A-Z0-9-]+|public/v1/.*)$#', $path);
         if ($writes) tx_begin();

@@ -1,3 +1,4 @@
+import SpreadPanel from "../components/Spread";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
@@ -95,6 +96,7 @@ export default function CalendarPage() {
           })}
         </div>
       )}
+      <SpreadPanel since={range[0].toISOString()} until={range[1].toISOString()} title="Sebaran penayangan pada periode tampilan" />
     </div>
   );
 }

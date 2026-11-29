@@ -560,11 +560,32 @@ function crud_entities(): array
                 'name' => ['type' => 'text', 'label' => 'Nama media', 'required' => true, 'min' => 3, 'max' => 160, 'list' => true, 'search' => true],
                 'type' => ['type' => 'enum', 'label' => 'Jenis', 'options' => ['cetak' => 'Cetak', 'tv' => 'Televisi', 'radio' => 'Radio', 'daring' => 'Daring'], 'required' => true, 'list' => true, 'filter' => true],
                 'province_code' => $prov + ['list' => true],
+                'url' => ['type' => 'url', 'label' => 'Alamat situs media', 'max' => 300, 'list' => true],
                 'contact' => ['type' => 'text', 'label' => 'Kontak redaksi', 'max' => 160, 'list' => true],
                 'active' => ['type' => 'bool', 'label' => 'Aktif', 'default' => true, 'list' => true, 'filter' => true],
             ],
             'defaults' => ['created_at' => '@now'],
-            'can_delete' => fn($r) => crud_referenced('SELECT COUNT(*) FROM press_links WHERE partner_id = ?', [$r['id']], 'Media pernah menerima paket; nonaktifkan saja agar log unduhan tetap utuh'),
+            'can_delete' => fn($r) => crud_referenced('SELECT (SELECT COUNT(*) FROM press_links WHERE partner_id = ?) + (SELECT COUNT(*) FROM media_pickups WHERE partner_id = ?)', [$r['id'], $r['id']],
+                'Media pernah menerima paket/memuat berita; nonaktifkan saja agar log dan jejak pemuatan tetap utuh'),
+        ],
+        'media_pickups' => ['label' => 'Pemuatan di media berita', 'module' => 'M7', 'table' => 'media_pickups', 'title' => 'headline', 'order' => 'id DESC', 'link' => '/distribusi?tab=pers',
+            'read' => CRUD_ANY, 'create' => ['operator', 'redaktur'], 'update' => ['operator', 'redaktur'], 'delete' => ['operator', 'redaktur'],
+            'fields' => [
+                'draft_id' => ['type' => 'ref', 'ref' => 'drafts', 'label' => 'Naskah', 'required' => true, 'list' => true, 'ref_where' => "status IN ('disetujui','tayang')", 'immutable' => true],
+                'partner_id' => ['type' => 'ref', 'ref' => 'media_partners', 'label' => 'Media', 'required' => true, 'list' => true, 'filter' => true, 'immutable' => true],
+                'headline' => ['type' => 'text', 'label' => 'Judul di media', 'required' => true, 'min' => 5, 'max' => 300, 'list' => true, 'search' => true],
+                'url' => ['type' => 'url', 'label' => 'URL berita di media', 'required' => true, 'max' => 500, 'list' => true],
+                'published_at' => ['type' => 'datetime', 'label' => 'Dimuat pada', 'list' => true],
+                'source' => ['type' => 'enum', 'label' => 'Asal catatan', 'options' => ['paket_pers' => 'Dari paket pers', 'pantauan' => 'Pantauan media', 'manual' => 'Dicatat manual'], 'default' => 'manual', 'list' => true, 'filter' => true],
+            ],
+            'defaults' => ['created_by' => '@user', 'created_at' => '@now'],
+            'before_save' => function (array $data, ?array $old): array {
+                if (!$old) {
+                    crud_require_approved((int)$data['draft_id']);
+                    if (one('SELECT id FROM media_pickups WHERE draft_id = ? AND partner_id = ?', [$data['draft_id'], $data['partner_id']])) fail(409, 'Media ini sudah tercatat memuat naskah tersebut');
+                }
+                return $data;
+            },
         ],
         'press_packs' => ['label' => 'Paket media', 'module' => 'M7', 'table' => 'press_packs', 'title' => 'title', 'order' => 'id DESC', 'link' => '/distribusi?tab=pers',
             'read' => CRUD_ANY, 'create' => ['operator', 'redaktur'], 'update' => ['operator', 'redaktur'], 'delete' => ['operator', 'redaktur'],

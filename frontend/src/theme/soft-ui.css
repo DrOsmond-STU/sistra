@@ -316,3 +316,32 @@ tr.selected td { background: var(--accent-soft); }
 .mg-title { font-size: .82rem; font-weight: 600; color: var(--text); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mg-foot { font-size: .7rem; color: var(--muted); }
 @media (max-width: 640px) { .mg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; } }
+
+/* ---------- sebaran penayangan (media berita, medsos, kanal web) ---------- */
+.spread-card { display: flex; flex-direction: column; gap: .75rem; }
+.spread-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.spread-grid { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 1rem; }
+.spread-card.compact .spread-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 860px) { .spread-grid { grid-template-columns: minmax(0, 1fr); } }
+.spread-grid section { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; border-radius: .75rem; background: var(--surface-2); min-width: 0; }
+.spread-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.spread-big { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; cursor: pointer; }
+.spread-big b { font-size: 1.6rem; color: var(--text); }
+.spread-big span { color: var(--text-2); font-size: .8rem; font-weight: 600; }
+.spread-big:disabled { cursor: default; opacity: .6; }
+.spread-big:not(:disabled):hover b, .spread-big:not(:disabled):focus-visible b { color: var(--accent); }
+.spread-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.spread-chips .chip { cursor: pointer; background: var(--surface); }
+.spread-chips .chip:disabled { opacity: .45; cursor: default; }
+.spread-chips .chip b { color: var(--accent); margin-left: .15rem; }
+.spread-more { align-self: flex-start; }
+.modal.spread-modal { width: min(920px, 100%); max-height: 90vh; overflow: hidden; }
+.spread-list { display: flex; flex-direction: column; gap: .6rem; overflow-y: auto; max-height: 56vh; padding-right: .25rem; }
+.spread-row { padding: .6rem .75rem; border-radius: .6rem; background: var(--surface-2); display: flex; flex-direction: column; gap: .25rem; }
+.spread-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.spread-n { margin-left: auto; font-weight: 700; color: var(--accent); }
+.spread-links { margin: .2rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .15rem; font-size: .8rem; }
+.spread-url { overflow-wrap: anywhere; }
+.spread-inline { all: unset; box-sizing: border-box; display: inline-flex; flex-wrap: wrap; gap: .15rem .6rem; font-size: .72rem; color: var(--text-2); cursor: pointer; padding: .15rem .3rem; border-radius: .4rem; }
+.spread-inline:hover, .spread-inline:focus-visible { background: var(--surface-2); outline: 2px solid var(--accent-soft); }
+.spread-inline b { color: var(--accent); }

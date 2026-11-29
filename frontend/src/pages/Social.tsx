@@ -1,3 +1,4 @@
+import SpreadPanel from "../components/Spread";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CampaignsTab, PacksTab, PartnersTab, QuotaPanel, ThreadView } from "./SocialKak";
@@ -357,6 +358,7 @@ export default function SocialPage() {
         <Tile label="Akun tanpa MFA" value={totals.noMfa} tone={totals.noMfa ? "bad" : "good"} foot="wajib MFA untuk akun resmi" />
       </div>
       <SebaranMap title="Sebaran akun resmi & mitra" layers={["akun", "mitra"]} initial="akun" height={360} />
+      <SpreadPanel show={["social"]} days={30} title="Sebaran unggahan medsos 30 hari terakhir" />
       {msg && <Msg kind={msg.kind}>{msg.text}</Msg>}
       <div className="tabs" role="tablist">
         {([["komentar", "Kotak masuk (S43)"], ["paket", "Paket respons cepat (S41)"], ["tugas", "Tugas unggah (S45)"], ["kampanye", "Kampanye (S44, S48)"], ["mitra", "Mitra KOL (S42)"], ["akun", "Akun & kuota (S40)"], ["bahan", "Bahan respons"]] as [Tab, string][]).map(([k, v]) => (

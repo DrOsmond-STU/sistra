@@ -1,3 +1,4 @@
+import SpreadPanel from "../components/Spread";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -98,6 +99,8 @@ export default function ExecDashboard() {
         <Tile label="Komentar dibalas (30 hari)" value={nf.format(k.comments_replied_30d)} foot={`rerata respons ${k.avg_reply_hours} jam`} />
         <Tile label="Total pengikut akun resmi" value={nf.format(k.followers)} foot="akun contoh, data sintetis" />
       </div>
+
+      <SpreadPanel days={30} title="Sebaran penayangan 30 hari terakhir" note="Media berita (nama + URL), akun medsos per platform, dan kanal web 39 wilayah tempat naskah tayang." />
 
       <div className="grid g-main">
         <div className="card">

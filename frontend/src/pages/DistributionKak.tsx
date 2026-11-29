@@ -1,3 +1,4 @@
+import SpreadPanel from "../components/Spread";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -178,7 +179,7 @@ export function PackageTab({ setMsg }: { setMsg: (n: Note) => void }) {
 // ------------------------------------------------------------ S53 portal media konvensional
 export function PressTab({ setMsg }: { setMsg: (n: Note) => void }) {
   const { hasRole } = useAuth();
-  const partners = useLoad(() => api<{ id: number; name: string; type: string; province_name: string; contact: string; downloads: number }[]>("/m7/media-partners"), []);
+  const partners = useLoad(() => api<{ id: number; name: string; type: string; province_name: string; contact: string; url: string; pickups: number; downloads: number }[]>("/m7/media-partners"), []);
   const packs = useLoad(() => api<{ id: number; title: string; expires_at: string; assets: number; links: number; downloads: { partner: string; ip: string; at: string }[] }[]>("/m7/press-packs"), []);
   const ready = useLoad(() => api<Card[]>("/m7/ready"), []);
   const [draft, setDraft] = useState(0);
@@ -194,6 +195,7 @@ export function PressTab({ setMsg }: { setMsg: (n: Note) => void }) {
   };
   return (
     <div className="stack">
+      <SpreadPanel show={["media"]} title="Media berita yang memuat naskah SISTRA" note="Klik jumlah media atau jenis media untuk melihat nama, alamat situs, dan tautan berita di masing-masing media." />
       <Msg kind="info">Portal unduhan berizin untuk media cetak, TV, dan radio lokal: setiap penerima mendapat tautan berwaktu milik sendiri, dan setiap unduhan tercatat per penerima (S53).</Msg>
       {canEdit && (
         <div className="card stack" style={{ gap: 8 }}>
@@ -205,8 +207,8 @@ export function PressTab({ setMsg }: { setMsg: (n: Note) => void }) {
       )}
       <div className="split">
         <div className="card table-wrap"><h3>Media mitra</h3>
-          <table><thead><tr><th>Media</th><th>Jenis</th><th>Wilayah</th><th className="num">Unduhan</th></tr></thead>
-            <tbody>{partners.data?.map((p) => <tr key={p.id}><td>{p.name}<div className="small muted">{p.contact}</div></td><td>{p.type}</td><td className="small">{p.province_name}</td><td className="num">{p.downloads}</td></tr>)}</tbody></table></div>
+          <table><thead><tr><th>Media</th><th>Jenis</th><th>Wilayah</th><th className="num">Dimuat</th><th className="num">Unduhan</th></tr></thead>
+            <tbody>{partners.data?.map((p) => <tr key={p.id}><td>{p.name}<div className="small">{p.url && /^https?:\/\//i.test(p.url) ? <a href={p.url} target="_blank" rel="noreferrer noopener">{p.url}</a> : <span className="muted">tanpa alamat situs</span>}</div><div className="small muted">{p.contact}</div></td><td>{p.type}</td><td className="small">{p.province_name}</td><td className="num">{p.pickups}</td><td className="num">{p.downloads}</td></tr>)}</tbody></table></div>
         <div className="card table-wrap"><h3>Paket & log unduhan</h3>
           {packs.data?.map((p) => (
             <div key={p.id} style={{ borderBottom: "1px solid var(--grid)", padding: "6px 0" }}>
