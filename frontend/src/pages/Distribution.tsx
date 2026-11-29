@@ -1,3 +1,4 @@
+import SendButton from "../components/SendDialog";
 import SpreadPanel, { SpreadChips, useSpreadCounts } from "../components/Spread";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -140,6 +141,7 @@ export default function DistributionPage() {
                   {sel.status === "disetujui" && <span className="small muted">Naskah akan berstatus Tayang setelah disalurkan; tanda tangan persetujuan diverifikasi dulu.</span>}
                 </div>
               ) : <div className="small muted">Penyaluran dilakukan oleh Operator Kanal.</div>}
+              <div><SendButton draft={{ id: sel.id, title: sel.title, status: sel.status, province_name: sel.province_name }} className="" onDone={() => { ready.reload(); channels.reload(); api<Distribution[]>("/m7/distributions", { query: { draft_id: sel.id } }).then(setDist).catch(() => undefined); }} /></div>
               {!!dist.length && (
                 <div className="table-wrap" style={{ maxHeight: 300, overflowY: "auto" }}>
                   <table>

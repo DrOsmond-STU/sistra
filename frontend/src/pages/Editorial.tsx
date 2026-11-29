@@ -1,3 +1,4 @@
+import SendButton from "../components/SendDialog";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -99,6 +100,7 @@ function Detail({ id, team, onClose, onChanged }: { id: number; team: Board["tea
           {canEdit && <div><button className="sm" onClick={() => setEdit({ title: d.title, body: d.body })}>Sunting naskah</button></div>}
         </>
       )}
+      {(d.status === "disetujui" || d.status === "tayang") && <div><SendButton draft={d} onDone={() => { load().catch(() => undefined); onChanged(); }} /></div>}
       {(d.status === "tayang" || d.status === "ditarik") && <SpreadPanel draftId={d.id} compact title={d.status === "ditarik" ? "Sebaran sebelum ditarik" : "Sebaran penayangan"} />}
 
       {d.allowed_actions.length > 0 && (

@@ -1,3 +1,4 @@
+import SendButton from "../components/SendDialog";
 import SpreadPanel, { SpreadChips, useSpreadCounts } from "../components/Spread";
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
@@ -165,6 +166,7 @@ export default function DraftsPage() {
               ) : (
                 <div className="body-text">{sel.body}</div>
               )}
+              {(sel.status === "disetujui" || sel.status === "tayang") && <div><SendButton draft={sel} onDone={() => { open(sel.id).catch(() => undefined); list.reload(); }} /></div>}
               {(sel.status === "tayang" || sel.status === "ditarik") && <SpreadPanel draftId={sel.id} compact title="Sebaran penayangan" />}
               <dl className="kv">
                 <dt>Penulis</dt><dd>{sel.author_name}</dd>
