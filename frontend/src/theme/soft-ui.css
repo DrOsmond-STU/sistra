@@ -368,3 +368,21 @@ tr.selected td { background: var(--accent-soft); }
 .hist-items ul { margin: .25rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .2rem; max-height: 240px; overflow-y: auto; }
 .hist-items summary { cursor: pointer; }
 .spread-chips .chip.on { background: var(--accent); color: var(--accent-ink); } .spread-chips .chip.on b { color: var(--accent-ink); }
+
+/* ---------- laporan efektivitas & dampak ---------- */
+.eff-finding { display: flex; gap: .75rem; align-items: flex-start; padding: .5rem 0; border-top: 1px solid var(--border); }
+.eff-finding:first-of-type { border-top: 0; }
+.eff-finding .chip { flex: 0 0 auto; min-width: 4.6rem; text-align: center; }
+.eff-reach { display: flex; align-items: center; gap: .5rem; min-width: 190px; }
+.eff-meter { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; min-width: 70px; }
+.eff-meter > span { display: block; height: 100%; border-radius: 999px; background: var(--grad-primary, var(--accent)); }
+.eff-meter > span.t-good { background: #17ad37; } .eff-meter > span.t-warn { background: #fb8c00; } .eff-meter > span.t-bad { background: var(--danger); }
+.eff-bars { display: flex; align-items: flex-end; gap: 2px; height: 150px; }
+.eff-bar { flex: 1; min-width: 3px; border-radius: 3px 3px 0 0; background: var(--grad-primary, var(--accent)); opacity: .85; }
+.eff-bar:hover { opacity: 1; }
+.eff-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.eff-top li { display: flex; justify-content: space-between; gap: .75rem; padding: .55rem 0; border-top: 1px solid var(--border); }
+.eff-top li:first-child { border-top: 0; }
+.eff-top li > div:first-child { min-width: 0; }
+.eff-top li > div:last-child { text-align: right; flex: 0 0 auto; }
+@media print { .eff-bars { height: 110px; } .eff-finding, .eff-top li { break-inside: avoid; } details.card:not([open]) > *:not(summary) { display: none; } }

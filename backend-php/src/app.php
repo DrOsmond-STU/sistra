@@ -30,6 +30,7 @@ require __DIR__ . '/seed_media.php';
 require __DIR__ . '/seed_photos.php';
 require __DIR__ . '/seed_fix.php';
 require __DIR__ . '/spread.php';
+require __DIR__ . '/effect.php';
 
 /** Migrasi M4–M7 sekali per basis data (penanda di data_dir). Data contoh hanya ditanam pada basis data demo. */
 function ensure_m47(): void
@@ -100,6 +101,38 @@ function ensure_spread(): void
     try {
         if (is_file($mark)) return;
         if ((int)val('SELECT COUNT(*) FROM social_accounts') > 0) tx(fn() => seed_spread());
+        touch($mark);
+    } finally { flock($lock, LOCK_UN); fclose($lock); }
+}
+
+/** Kolom perkiraan audiens media (penanda .effect-schema-v1); berlaku untuk semua basis data. */
+function ensure_effect_schema(): void
+{
+    $mark = data_dir() . '/.effect-schema-v1';
+    if (is_file($mark)) return;
+    $lock = fopen(data_dir() . '/.seed.lock', 'c');
+    flock($lock, LOCK_EX);
+    try {
+        if (is_file($mark)) return;
+        ensure_spread_table_for_effect();
+        migrate_effect();
+        touch($mark);
+    } finally { flock($lock, LOCK_UN); fclose($lock); }
+}
+/** media_partners hanya ada setelah migrasi KAK; basis data baru yang belum bermigrasi dilewati. */
+function ensure_spread_table_for_effect(): void { if (!in_array('media_partners', array_column(all("SELECT name FROM sqlite_master WHERE type = 'table'"), 'name'), true)) migrate_kak(); }
+
+/** Perkiraan audiens media contoh untuk laporan efektivitas, sekali jalan (penanda .effect-v1). */
+function ensure_effect(): void
+{
+    $mark = data_dir() . '/.effect-v1';
+    if (is_file($mark) || getenv('SISTRA_SEED_DEMO') === '0') return;
+    foreach (['.timeline-v1', '.effect-schema-v1'] as $m) if (!is_file(data_dir() . "/$m")) return;
+    $lock = fopen(data_dir() . '/.seed.lock', 'c');
+    flock($lock, LOCK_EX);
+    try {
+        if (is_file($mark)) return;
+        if ((int)val('SELECT COUNT(*) FROM social_accounts') > 0) tx(fn() => seed_effect());
         touch($mark);
     } finally { flock($lock, LOCK_UN); fclose($lock); }
 }
@@ -203,9 +236,10 @@ function sistra_handle(): void
         ensure_m47();
         ensure_kak();
         ensure_spread_schema();
+        ensure_effect_schema();
         // Penanaman data demo massal hanya pada permintaan baca di luar proses masuk, dengan anggaran waktu kecil,
         // agar tidak pernah menahan login.
-        if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); ensure_spread(); ensure_timeline(); }
+        if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); ensure_spread(); ensure_timeline(); ensure_effect(); }
         ensure_geo();
         $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($len > ini_bytes((string)ini_get('post_max_size'))) fail(413, 'Permintaan melebihi batas ukuran unggah server');
@@ -216,6 +250,7 @@ function sistra_handle(): void
         register_routes_crud($router);
         register_routes_geo($router);
         register_routes_spread($router);
+        register_routes_effect($router);
         $pdo = db();
         $writes = $method !== 'GET' || preg_match('#^/api/(documents/\d+(/versions/\d+/download)?|audit/verify|reports(/\d+/docx)?|m7/queue|m7/channels/[A-Z0-9-]+|public/v1/.*)$#', $path);
         if ($writes) tx_begin();

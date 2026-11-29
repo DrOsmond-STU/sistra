@@ -13,7 +13,7 @@ function ImpactCard() {
   const r = useLoad(() => api<{ id: number; title: string; auto: boolean }[]>("/reports"), []);
   return (
     <div className="card stack" style={{ gap: 10 }}>
-      <div className="row between"><h2 style={{ margin: 0 }}>Efektivitas komunikasi</h2><Link to="/analitik" className="btn sm">Rinci →</Link></div>
+      <div className="row between"><h2 style={{ margin: 0 }}>Efektivitas komunikasi</h2><span className="row" style={{ gap: 6 }}><Link to="/efektivitas" className="btn sm">Laporan efektivitas →</Link><Link to="/analitik" className="btn sm">IEKP →</Link></span></div>
       <div className="tile"><div className="label">IEKP nasional</div><div className="value num">{d.data?.national ?? "-"}<span className="small muted"> / 100</span></div></div>
       {d.data?.issues.slice(0, 5).map((i) => <div key={i.name}><div className="row between small"><span>{i.name}</span><b>{i.score}</b></div><div className="meter"><span style={{ width: `${i.score}%` }} /></div></div>)}
       <div className="row between"><b className="small">Laporan terbaru</b><Link to="/laporan" className="small">Semua laporan →</Link></div>

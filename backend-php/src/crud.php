@@ -561,6 +561,7 @@ function crud_entities(): array
                 'type' => ['type' => 'enum', 'label' => 'Jenis', 'options' => ['cetak' => 'Cetak', 'tv' => 'Televisi', 'radio' => 'Radio', 'daring' => 'Daring'], 'required' => true, 'list' => true, 'filter' => true],
                 'province_code' => $prov + ['list' => true],
                 'url' => ['type' => 'url', 'label' => 'Alamat situs media', 'max' => 300, 'list' => true],
+                'audience' => ['type' => 'int', 'label' => 'Perkiraan audiens bulanan', 'min' => 0, 'default' => 0, 'list' => true],
                 'contact' => ['type' => 'text', 'label' => 'Kontak redaksi', 'max' => 160, 'list' => true],
                 'active' => ['type' => 'bool', 'label' => 'Aktif', 'default' => true, 'list' => true, 'filter' => true],
             ],
