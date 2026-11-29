@@ -42,5 +42,12 @@ if (isset($opts['demo'])) { tx(fn() => fix_demo_data()); touch("$dir/.fix-v1"); 
 if (isset($opts['demo'])) { tx(fn() => seed_spread()); touch("$dir/.spread-v1"); }
 if (isset($opts['demo'])) { tx(fn() => fix_timeline()); touch("$dir/.timeline-v1"); }
 if (isset($opts['demo'])) { tx(fn() => seed_effect()); touch("$dir/.effect-v1"); }
+// laporan berkala yang terbit saat pengisian data awal dihitung ulang efektivitasnya setelah data massal tersedia
+if (isset($opts['demo']) && isset($opts['bulk'])) tx(function () {
+    foreach (all('SELECT id, period_start, period_end, content FROM reports') as $r) {
+        $c = jdec($r['content'], []);
+        if (is_array($c) && isset($c['effect'])) { $c['effect'] = effect_for_period((string)$r['period_start'], (string)$r['period_end']); q('UPDATE reports SET content = ? WHERE id = ?', [jenc($c), $r['id']]); }
+    }
+});
 touch("$dir/.seeded");
 echo "ok\n";

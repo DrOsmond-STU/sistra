@@ -40,13 +40,20 @@ function effect_scope(): array
     return spread_scope();
 }
 
-function effect_data(string $sc, array $sp): array
+/**
+ * @param array|null $opt {days,since,until,issue_id}; null = dibaca dari parameter permintaan (halaman Efektivitas & Dampak).
+ *                        Laporan berkala memberi rentang eksplisit [since, until) agar tidak bergantung pada permintaan.
+ */
+function effect_data(string $sc, array $sp, ?array $opt = null): array
 {
-    $days = qint('days', 0, 0, 3650);
+    static $schema = false;
+    if (!$schema) { migrate_spread(); migrate_effect(); $schema = true; }
+    $opt ??= ['days' => qint('days', 0, 0, 3650), 'since' => qparam('since'), 'until' => qparam('until'), 'issue_id' => qparam('issue_id') !== null ? qint('issue_id', 0, 1, PHP_INT_MAX) : null];
+    $days = (int)($opt['days'] ?? 0);
     $since = null;
     if ($days > 0) $since = iso_from_ts(microtime(true) - $days * 86400);
-    elseif (qparam('since') !== null) $since = (string)qparam('since');
-    $until = qparam('until') !== null ? (string)qparam('until') . (strlen((string)qparam('until')) === 10 ? 'T23:59:59.999999Z' : '') : null;
+    elseif (!empty($opt['since'])) $since = (string)$opt['since'];
+    $until = !empty($opt['until']) ? (string)$opt['until'] . (strlen((string)$opt['until']) === 10 ? 'T23:59:59.999999Z' : '') : null;
 
     $drafts = all("SELECT id, title, format, issue_id, province_code, published_at FROM drafts WHERE id IN ($sc)", $sp);
     $D = [];
@@ -142,8 +149,10 @@ function effect_data(string $sc, array $sp): array
     usort($byProv, fn($a, $b) => $b['reach'] <=> $a['reach']);
 
     // ---- tren harian
-    $span = min(90, $days > 0 ? $days : 30);
     $end = $until ? (float)ts_from_iso($until) : microtime(true);
+    $span = $days > 0 ? $days : ($since && $until ? (int)ceil(($end - (float)ts_from_iso($since)) / 86400) : 30);
+    $span = max(1, min(90, $span));
+    if ($until && substr($until, 11, 8) === '00:00:00') $end -= 1; // batas akhir eksklusif (tengah malam): hari terakhir adalah hari sebelumnya
     $trend = [];
     for ($i = $span - 1; $i >= 0; $i--) $trend[gmdate('Y-m-d', (int)($end - $i * 86400))] = ['date' => gmdate('Y-m-d', (int)($end - $i * 86400)), 'reach' => 0, 'engagement' => 0];
     $add = function (?string $at, int $r, int $e) use (&$trend) { $d = $at ? substr($at, 0, 10) : null; if ($d && isset($trend[$d])) { $trend[$d]['reach'] += $r; $trend[$d]['engagement'] += $e; } };
@@ -172,7 +181,7 @@ function effect_data(string $sc, array $sp): array
         foreach (all("SELECT sentiment s, COUNT(*) n FROM social_comments WHERE $w GROUP BY sentiment", $p) as $r) { $sent[$r['s']] = (int)$r['n']; $sent['n'] += (int)$r['n']; }
     }
     $shift = null;
-    if ($since) $shift = sentiment_shift(qparam('issue_id') !== null ? qint('issue_id', 0, 1, PHP_INT_MAX) : null, $since, $until ?? now_iso());
+    if ($since) $shift = sentiment_shift(!empty($opt['issue_id']) ? (int)$opt['issue_id'] : null, $since, $until ?? now_iso());
 
     $out = ['period' => ['days' => $days, 'since' => $since, 'until' => $until], 'kpi' => $kpi, 'channels' => $channels, 'media_types' => $mediaRows, 'by_issue' => $byIssue, 'by_format' => $byFormat,
         'by_province' => array_slice($byProv, 0, 15), 'provinces_covered' => count(array_filter($byProv, fn($x) => $x['code'])), 'trend' => array_values($trend), 'top' => $top, 'needs_work' => $needs,
@@ -270,4 +279,70 @@ function register_routes_effect(Router $r): void
         header('Content-Length: ' . strlen($data));
         echo $data;
     });
+}
+
+// ------------------------------------------------------------------------------------------------ laporan berkala
+/** Selisih indikator utama terhadap periode sebelumnya (persen untuk jumlah, poin untuk rasio). */
+function effect_delta(array $cur, array $prev): array
+{
+    $pct = fn($a, $b) => $b > 0 ? round(($a - $b) / $b, 4) : null;
+    return ['drafts' => $cur['drafts'] - $prev['drafts'], 'reach' => $pct($cur['reach'], $prev['reach']), 'engagement' => $pct($cur['engagement'], $prev['engagement']),
+        'er' => round($cur['er'] - $prev['er'], 4), 'web_ctr' => round($cur['web_ctr'] - $prev['web_ctr'], 4), 'social_er' => round($cur['social_er'] - $prev['social_er'], 4),
+        'media_pickups' => $pct($cur['media_pickups'], $prev['media_pickups'])];
+}
+
+/**
+ * Efektivitas & dampak sebaran untuk satu periode laporan [$from, $to): naskah yang tayang pada periode itu, dibandingkan dengan
+ * periode sebelumnya yang sama panjang. Ringkas agar muat di isi laporan.
+ */
+function effect_for_period(string $from, string $to): array
+{
+    $sc = "SELECT d.id FROM drafts d WHERE d.status = 'tayang' AND d.published_at >= ? AND d.published_at < ?";
+    $cur = effect_data($sc, [$from, $to], ['days' => 0, 'since' => $from, 'until' => $to, 'issue_id' => null]);
+    $len = (float)ts_from_iso($to) - (float)ts_from_iso($from);
+    $pf = iso_from_ts((float)ts_from_iso($from) - $len);
+    $prev = effect_data($sc, [$pf, $from], ['days' => 0, 'since' => $pf, 'until' => $from, 'issue_id' => null])['kpi'];
+    $delta = effect_delta($cur['kpi'], $prev);
+    $findings = $cur['findings'];
+    if ($cur['kpi']['drafts'] > 0 && $prev['reach'] > 0 && $delta['reach'] !== null) {
+        $up = $delta['reach'] >= 0;
+        array_splice($findings, 1, 0, [['tone' => $up ? 'good' : 'warn', 'title' => 'Dibanding periode sebelumnya',
+            'text' => 'Jangkauan ' . ($up ? 'naik ' : 'turun ') . number_format(abs($delta['reach']) * 100, 1, ',', '.') . '% (dari ' . number_format($prev['reach'], 0, ',', '.') . ' menjadi ' . number_format($cur['kpi']['reach'], 0, ',', '.')
+                . '), tingkat keterlibatan ' . ($delta['er'] >= 0 ? 'naik ' : 'turun ') . number_format(abs($delta['er']) * 100, 2, ',', '.') . ' poin, dengan ' . $cur['kpi']['drafts'] . ' naskah tayang (sebelumnya ' . $prev['drafts'] . ').']]);
+    }
+    return ['snapshot' => true, 'computed_at' => now_iso(), 'period' => ['from' => $from, 'to' => $to], 'kpi' => $cur['kpi'], 'prev' => ['from' => $pf, 'to' => $from, 'kpi' => $prev], 'delta' => $delta,
+        'channels' => $cur['channels'], 'media_types' => $cur['media_types'], 'by_issue' => array_slice($cur['by_issue'], 0, 8), 'by_format' => array_slice($cur['by_format'], 0, 6),
+        'by_province' => array_slice($cur['by_province'], 0, 8), 'provinces_covered' => $cur['provinces_covered'], 'trend' => $cur['trend'], 'top' => array_slice($cur['top'], 0, 5),
+        'needs_work' => array_slice($cur['needs_work'], 0, 3), 'sentiment' => $cur['sentiment'], 'sentiment_shift' => $cur['sentiment_shift'], 'findings' => $findings];
+}
+
+/** Bagian "Efektivitas & dampak sebaran" untuk berkas DOCX laporan berkala. */
+function effect_docx_section(array $e): string
+{
+    $n = fn($v) => number_format((int)$v, 0, ',', '.');
+    $pc = fn($v) => $v === null ? '-' : number_format($v * 100, 1, ',', '.') . '%';
+    $chg = fn($v) => $v === null ? '-' : ($v >= 0 ? '+' : '−') . number_format(abs($v) * 100, 1, ',', '.') . '%';
+    $pp = fn($v) => ($v >= 0 ? '+' : '−') . number_format(abs($v) * 100, 2, ',', '.') . ' poin';
+    $k = $e['kpi']; $p = $e['prev']['kpi']; $d = $e['delta'];
+    $x = docx_p('Efektivitas & dampak sebaran konten', true, 26)
+        . docx_p(($e['snapshot'] ?? false) ? 'Dihitung saat laporan disusun dari naskah yang tayang pada periode ini; pembanding: periode sebelumnya yang sama panjang.' : 'Dihitung ulang saat laporan dibuka (laporan ini terbit sebelum fitur efektivitas).', false, 18, '6F6E69');
+    if ($k['drafts'] === 0) return $x . docx_p('Tidak ada naskah tayang pada periode ini.');
+    $x .= docx_table(['Indikator', 'Periode ini', 'Sebelumnya', 'Perubahan'], [
+        ['Naskah tayang', $n($k['drafts']), $n($p['drafts']), ($d['drafts'] >= 0 ? '+' : '−') . abs($d['drafts'])],
+        ['Jangkauan', $n($k['reach']), $n($p['reach']), $chg($d['reach'])], ['Keterlibatan', $n($k['engagement']), $n($p['engagement']), $chg($d['engagement'])],
+        ['Tingkat keterlibatan (ER)', $pc($k['er']), $pc($p['er']), $pp($d['er'])], ['CTR kanal web', $pc($k['web_ctr']), $pc($p['web_ctr']), $pp($d['web_ctr'])],
+        ['ER akun resmi', $pc($k['social_er']), $pc($p['social_er']), $pp($d['social_er'])], ['Pemuatan media berita', $n($k['media_pickups']), $n($p['media_pickups']), $chg($d['media_pickups'])]]);
+    $x .= docx_p('Temuan & rekomendasi', true, 22) . docx_p(implode("\n", array_map(fn($f) => '• ' . $f['title'] . ': ' . $f['text'], $e['findings'])));
+    $x .= docx_table(['Kanal', 'Unggahan/penayangan', 'Jangkauan', 'ER', 'Per unggahan'], array_map(fn($c) => [$c['label'], $n($c['items']), $n($c['reach']), $pc($c['er']), $n($c['per_item'])], $e['channels']));
+    if ($e['by_issue']) $x .= docx_table(['Isu', 'Naskah', 'Jangkauan', 'ER', 'IEKP'], array_map(fn($i) => [$i['name'], $n($i['drafts']), $n($i['reach']), $pc($i['er']), (string)$i['iekp']], $e['by_issue']));
+    if ($e['top']) $x .= docx_p('Naskah dengan jangkauan tertinggi', true, 22) . docx_table(['Naskah', 'Jangkauan', 'ER', 'Media'], array_map(fn($t) => [$t['title'], $n($t['reach']), $pc($t['er']), $n($t['media'])], $e['top']));
+    return $x;
+}
+
+/** Isi laporan; laporan lama (terbit sebelum fitur efektivitas) dilengkapi hitungan ulang untuk periodenya dan ditandai bukan snapshot. */
+function report_content_with_effect(array $report)
+{
+    $c = jdec($report['content'], new stdClass());
+    if (is_array($c) && !isset($c['effect'])) { $c['effect'] = effect_for_period((string)$report['period_start'], (string)$report['period_end']); $c['effect']['snapshot'] = false; }
+    return $c;
 }

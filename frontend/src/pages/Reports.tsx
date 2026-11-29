@@ -1,5 +1,6 @@
 import SpreadPanel from "../components/Spread";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, downloadFile } from "../api";
 import { useAuth } from "../auth";
 import { ModeChip, useBusy } from "../components/kit";
@@ -7,7 +8,62 @@ import { Msg, useLoad } from "../components/ui";
 import { fmtDate, fmtDateTime, nf } from "../format";
 
 interface RepItem { id: number; period: string; title: string; period_start: string; period_end: string; auto: boolean; ai_mode: string | null; created_at: string; author_name: string | null }
-interface Rep extends RepItem { summary: string; content: { kpi: { label: string; value: number | string }[]; issues: (string | number)[][]; iekp: { issue: string; score: number }[]; channels_top: (string | number)[][]; alerts: string[]; decisions: string[] } }
+interface Rep extends RepItem { summary: string; content: { kpi: { label: string; value: number | string }[]; issues: (string | number)[][]; iekp: { issue: string; score: number }[]; channels_top: (string | number)[][]; alerts: string[]; decisions: string[]; effect?: ReportEffect } }
+
+interface RChan { key: string; label: string; items: number; reach: number; engagement: number; er: number | null; per_item: number; share: number }
+interface RKpi { drafts: number; reach: number; engagement: number; er: number; web_ctr: number; web_avg_time: number; social_er: number; media_pickups: number; media_count: number; social_posts: number }
+export interface ReportEffect {
+  snapshot: boolean; computed_at: string; kpi: RKpi; prev: { kpi: RKpi };
+  delta: { drafts: number; reach: number | null; engagement: number | null; er: number; web_ctr: number; social_er: number; media_pickups: number | null };
+  channels: RChan[]; by_issue: { code: string; name: string; drafts: number; reach: number; er: number; iekp: number }[];
+  top: { id: number; title: string; format: string; reach: number; er: number; media: number }[];
+  findings: { tone: "good" | "warn" | "info"; title: string; text: string }[];
+}
+const pc = (v: number | null | undefined, d = 1) => (v === null || v === undefined ? "-" : `${(v * 100).toLocaleString("id-ID", { maximumFractionDigits: d })}%`);
+const compact = (v: number) => new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+function Delta({ v, pts = false }: { v: number | null; pts?: boolean }) {
+  if (v === null || v === undefined) return <span className="muted small">–</span>;
+  const up = v >= 0;
+  return <span className="small" style={{ color: up ? "var(--ok-text)" : "var(--danger)", fontWeight: 700 }}>{up ? "▲" : "▼"} {(Math.abs(v) * 100).toLocaleString("id-ID", { maximumFractionDigits: pts ? 2 : 1 })}{pts ? " poin" : "%"}</span>;
+}
+const TONE: Record<string, string> = { good: "st-ok", warn: "status-warn", info: "muted" };
+const TONE_LABEL: Record<string, string> = { good: "Baik", warn: "Perhatian", info: "Info" };
+
+/** Bagian efektivitas & dampak sebaran pada laporan berkala (snapshot saat laporan terbit, atau dihitung ulang untuk laporan lama). */
+function EffectSection({ e }: { e: ReportEffect }) {
+  const k = e.kpi; const d = e.delta;
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="row between" style={{ flexWrap: "wrap", gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Efektivitas &amp; dampak sebaran konten</h3>
+        <Link to="/efektivitas" className="btn sm no-print">Laporan efektivitas lengkap →</Link>
+      </div>
+      <div className="small muted">{e.snapshot ? `Dihitung saat laporan terbit (${fmtDateTime(e.computed_at)}) dari naskah yang tayang pada periode ini; pembanding: periode sebelumnya yang sama panjang.` : "Dihitung ulang saat laporan dibuka (laporan ini terbit sebelum fitur efektivitas); pembanding: periode sebelumnya yang sama panjang."}</div>
+      {k.drafts === 0 ? <div className="empty">Tidak ada naskah tayang pada periode ini.</div> : (
+        <>
+          <div className="grid g3">
+            {([["Jangkauan", compact(k.reach), <Delta key="d" v={d.reach} />], ["Keterlibatan", compact(k.engagement), <Delta key="d" v={d.engagement} />], ["Tingkat keterlibatan (ER)", pc(k.er), <Delta key="d" v={d.er} pts />],
+              ["CTR kanal web", pc(k.web_ctr), <Delta key="d" v={d.web_ctr} pts />], ["Pemuatan media berita", nf.format(k.media_pickups), <Delta key="d" v={d.media_pickups} />],
+              ["Naskah tayang", nf.format(k.drafts), <span key="d" className="small muted">{d.drafts >= 0 ? "+" : "−"}{Math.abs(d.drafts)} vs sebelumnya</span>]] as [string, string, React.ReactNode][]).map(([l, v, dd]) => (
+              <div key={l} className="tile"><div className="label">{l}</div><div className="value num">{v}</div><div className="foot">{dd}</div></div>
+            ))}
+          </div>
+          <div className="stack" style={{ gap: 6 }}>
+            {e.findings.slice(0, 6).map((f, i) => <div key={i} className="eff-finding"><span className={`chip ${TONE[f.tone]}`}>{TONE_LABEL[f.tone]}</span><div><b>{f.title}</b><div className="small muted">{f.text}</div></div></div>)}
+          </div>
+          <div className="table-wrap"><h3>Efektivitas per kanal</h3>
+            <table><thead><tr><th>Kanal</th><th className="num">Unggahan/penayangan</th><th className="num">Jangkauan</th><th className="num">ER</th><th className="num">Per unggahan</th></tr></thead>
+              <tbody>{e.channels.map((c) => <tr key={c.key}><td>{c.label}</td><td className="num">{nf.format(c.items)}</td><td className="num">{compact(c.reach)} <span className="muted small">({pc(c.share)})</span></td><td className="num">{pc(c.er)}</td><td className="num">{nf.format(c.per_item)}</td></tr>)}</tbody></table></div>
+          {!!e.by_issue.length && <div className="table-wrap"><h3>Dampak per isu</h3>
+            <table><thead><tr><th>Isu</th><th className="num">Naskah</th><th className="num">Jangkauan</th><th className="num">ER</th><th className="num">IEKP</th></tr></thead>
+              <tbody>{e.by_issue.map((i) => <tr key={i.code}><td>{i.name}</td><td className="num">{i.drafts}</td><td className="num">{compact(i.reach)}</td><td className="num">{pc(i.er)}</td><td className="num"><b>{i.iekp}</b></td></tr>)}</tbody></table></div>}
+          {!!e.top.length && <div><h3>Naskah dengan jangkauan tertinggi</h3>
+            <ol className="eff-top">{e.top.map((t) => <li key={t.id}><div><Link to={`/editorial?id=${t.id}`}><b>{t.title}</b></Link><div className="small muted">{t.format} · media {t.media}</div></div><div className="num small"><b>{compact(t.reach)}</b> jangkauan<br />ER {pc(t.er)}</div></li>)}</ol></div>}
+        </>
+      )}
+    </div>
+  );
+}
 
 function Slides({ r, onClose }: { r: Rep; onClose: () => void }) {
   const [i, setI] = useState(0);
@@ -15,6 +71,9 @@ function Slides({ r, onClose }: { r: Rep; onClose: () => void }) {
     <div className="slide" key="t"><div className="small" style={{ opacity: 0.7 }}>SISTRA · Laporan Berkala</div><h1>{r.title}</h1><div style={{ opacity: 0.8 }}>{r.auto ? "Terbit otomatis" : "Disusun manual"} · {fmtDateTime(r.created_at)}</div></div>,
     <div className="slide" key="s"><h1>Ringkasan eksekutif</h1><div style={{ whiteSpace: "pre-wrap", fontSize: "clamp(16px,1.8vw,24px)", lineHeight: 1.5 }}>{r.summary}</div></div>,
     <div className="slide" key="k"><h1>Indikator utama</h1><div className="grid g3">{r.content.kpi.map((k) => <div key={k.label}><div style={{ opacity: 0.7 }}>{k.label}</div><div className="big">{typeof k.value === "number" ? nf.format(k.value) : k.value}</div></div>)}</div></div>,
+    ...(r.content.effect && r.content.effect.kpi.drafts > 0 ? [<div className="slide" key="e"><h1>Efektivitas & dampak sebaran</h1>
+      <div className="grid g3">{([["Jangkauan", compact(r.content.effect.kpi.reach)], ["Keterlibatan", compact(r.content.effect.kpi.engagement)], ["ER", pc(r.content.effect.kpi.er)]] as [string, string][]).map(([l, v]) => <div key={l}><div style={{ opacity: 0.7 }}>{l}</div><div className="big">{v}</div></div>)}</div>
+      <ul style={{ fontSize: "clamp(15px,1.6vw,22px)", marginTop: 16 }}>{r.content.effect.findings.slice(0, 4).map((f) => <li key={f.title}><b>{f.title}:</b> {f.text}</li>)}</ul></div>] : []),
     <div className="slide" key="i"><h1>Isu prioritas & IEKP</h1><table><thead><tr><th>Isu</th><th>Naskah</th><th>Tayang</th><th>Negatif</th></tr></thead><tbody>{r.content.issues.slice(0, 7).map((x) => <tr key={String(x[0])}><td>{x[0]}</td><td>{x[1]}</td><td>{x[2]}</td><td>{x[4]}</td></tr>)}</tbody></table>
       <div style={{ marginTop: 16 }}>{r.content.iekp.map((k) => <div key={k.issue}>IEKP {k.issue}: <b>{k.score}</b></div>)}</div></div>,
     <div className="slide" key="a"><h1>Perlu perhatian & keputusan</h1><ul style={{ fontSize: "clamp(16px,1.8vw,24px)" }}>{r.content.alerts.map((a) => <li key={a}>{a}</li>)}</ul>
@@ -84,6 +143,7 @@ export default function ReportsPage() {
             <div><h3>IEKP</h3>{r.content.iekp.map((k) => <div key={k.issue} className="row small" style={{ gap: 8 }}><span style={{ width: 220 }}>{k.issue}</span><div className="meter" style={{ flex: 1 }}><span style={{ width: `${k.score}%` }} /></div><b>{k.score}</b></div>)}</div>
             <div className="table-wrap"><h3>Kanal dengan tayangan tertinggi</h3><table><thead><tr><th>Kanal</th><th className="num">Kirim</th><th className="num">Tayangan</th><th className="num">Gagal</th></tr></thead>
               <tbody>{r.content.channels_top.map((x) => <tr key={String(x[0])}><td>{x[0]}</td><td className="num">{x[1]}</td><td className="num">{nf.format(Number(x[2]))}</td><td className="num">{x[3]}</td></tr>)}</tbody></table></div>
+            {r.content.effect && <EffectSection e={r.content.effect} />}
             <SpreadPanel since={r.period_start} until={r.period_end} title="Sebaran penayangan pada periode laporan" />
             {!!r.content.alerts.length && <div><h3>Perlu perhatian</h3><ul>{r.content.alerts.map((a) => <li key={a}>{a}</li>)}</ul></div>}
           </div>

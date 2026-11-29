@@ -384,12 +384,12 @@ function register_routes_kak_m8(Router $r): void
         current_user();
         $x = one('SELECT * FROM reports WHERE id = ?', [(int)$id]); if (!$x) fail(404, 'Laporan tidak ditemukan');
         send_json(['id' => (int)$x['id'], 'period' => $x['period'], 'title' => $x['title'], 'period_start' => $x['period_start'], 'period_end' => $x['period_end'], 'summary' => $x['summary'],
-            'ai_mode' => $x['ai_mode'], 'auto' => (bool)$x['auto'], 'content' => jdec($x['content'], new stdClass()), 'created_at' => $x['created_at']]);
+            'ai_mode' => $x['ai_mode'], 'auto' => (bool)$x['auto'], 'content' => report_content_with_effect($x), 'created_at' => $x['created_at']]);
     });
     $r->add('GET', '/api/reports/(\d+)/docx', function ($id) {
         $u = current_user();
         $x = one('SELECT * FROM reports WHERE id = ?', [(int)$id]); if (!$x) fail(404, 'Laporan tidak ditemukan');
-        $c = jdec($x['content']);
+        $c = report_content_with_effect($x);
         $xml = docx_p('SISTRA · Laporan Berkala Komunikasi Publik', true, 20, '1C5CAB') . docx_p($x['title'], true, 32)
             . docx_p('Disusun ' . substr($x['created_at'], 0, 16) . ' UTC · ' . ($x['auto'] ? 'terbit otomatis' : 'disusun manual') . ' · Data contoh bersifat sintetis', false, 18, '6F6E69')
             . docx_p('Ringkasan eksekutif', true, 26) . docx_p($x['summary'])
@@ -397,6 +397,7 @@ function register_routes_kak_m8(Router $r): void
             . docx_p('Isu prioritas', true, 26) . docx_table(['Isu', 'Naskah', 'Tayang', 'Komentar 7h', 'Negatif'], $c['issues'] ?? [])
             . docx_p('Indeks Efektivitas Komunikasi Publik (IEKP)', true, 26) . docx_table(['Isu', 'IEKP (0–100)'], array_map(fn($k) => [$k['issue'], (string)$k['score']], $c['iekp'] ?? []))
             . docx_p('Kanal dengan tayangan tertinggi', true, 26) . docx_table(['Kanal', 'Kirim', 'Tayangan', 'Gagal'], $c['channels_top'] ?? [])
+            . (isset($c['effect']) ? effect_docx_section($c['effect']) : '')
             . spread_report_docx((string)$x['period_start'], (string)$x['period_end'])
             . docx_p('Perlu perhatian', true, 26) . docx_p(implode("\n", array_map(fn($a) => "• $a", $c['alerts'] ?? [])) ?: '-')
             . docx_p('Diunduh oleh ' . $u['full_name'] . ' (' . $u['username'] . ') · ' . now_iso(), false, 16, '6F6E69');

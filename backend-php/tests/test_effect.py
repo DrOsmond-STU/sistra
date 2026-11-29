@@ -77,3 +77,36 @@ def test_effect_docx_and_media_audience(db_bulk, client, login):
     assert client.put(f"/api/crud/media_partners/{it['id']}", headers=ro, json=body).status_code == 200
     assert client.get(f"/api/crud/media_partners/{it['id']}", headers=ro).json()["audience"] == 123000
     assert client.put(f"/api/crud/media_partners/{it['id']}", headers=ro, json=body | {"audience": -5}).status_code == 422
+
+
+def test_periodic_reports_include_effectiveness(db_bulk, client, login):
+    h = login("pimpinan")
+    # laporan baru: snapshot efektivitas disimpan dan ringkasan eksekutif menyebutnya
+    new = client.post("/api/reports", headers=h, json={"period": "mingguan"})
+    assert new.status_code in (200, 201), new.text
+    r = client.get(f"/api/reports/{new.json()['id']}", headers=h).json()
+    e = r["content"]["effect"]
+    assert e["snapshot"] is True and e["kpi"]["drafts"] > 0 and e["prev"]["kpi"]["reach"] >= 0
+    assert e["kpi"]["reach"] == sum(c["reach"] for c in e["channels"])
+    if e["prev"]["kpi"]["reach"] > 0:
+        assert abs(e["delta"]["reach"] - (e["kpi"]["reach"] - e["prev"]["kpi"]["reach"]) / e["prev"]["kpi"]["reach"]) < 1e-3
+        assert any(f["title"] == "Dibanding periode sebelumnya" for f in e["findings"])
+    assert "Sebaran konten menjangkau" in r["summary"]
+    # angka laporan = angka halaman efektivitas untuk periode yang sama
+    page = client.get("/api/effect", headers=h, params={"since": r["period_start"], "until": r["period_end"]}).json()
+    assert page["kpi"]["drafts"] == e["kpi"]["drafts"] and page["kpi"]["reach"] == e["kpi"]["reach"] and page["kpi"]["engagement"] == e["kpi"]["engagement"]
+    # laporan lama (tanpa snapshot) dihitung ulang saat dibuka dan ditandai
+    legacy = next(x for x in client.get("/api/reports", headers=h).json() if x["id"] > 5 and x["id"] != new.json()["id"])
+    lr = client.get(f"/api/reports/{legacy['id']}", headers=h).json()
+    le = lr["content"]["effect"]
+    assert le["snapshot"] is False
+    lp = client.get("/api/effect", headers=h, params={"since": lr["period_start"], "until": lr["period_end"]}).json()
+    assert lp["kpi"]["reach"] == le["kpi"]["reach"] and lp["kpi"]["drafts"] == le["kpi"]["drafts"]
+    # DOCX memuat bagian efektivitas (baru maupun lama)
+    for rid in (new.json()["id"], legacy["id"]):
+        d = client.get(f"/api/reports/{rid}/docx", headers=h)
+        xml = zipfile.ZipFile(io.BytesIO(d.content)).read("word/document.xml").decode()
+        has = client.get(f"/api/reports/{rid}", headers=h).json()["content"]["effect"]["kpi"]["drafts"] > 0
+        assert d.status_code == 200 and "Efektivitas &amp; dampak sebaran konten" in xml
+        assert ("Periode ini" in xml and "Sebelumnya" in xml) if has else "Tidak ada naskah tayang pada periode ini" in xml
+    assert client.get(f"/api/reports/{new.json()['id']}").status_code == 401

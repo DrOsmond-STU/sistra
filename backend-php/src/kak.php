@@ -349,6 +349,7 @@ function build_report(?array $u, string $period, bool $auto, ?float $endTs = nul
     $sent = (int)val("SELECT COUNT(*) FROM distributions WHERE status = 'terkirim' AND sent_at >= ? AND sent_at < ?", [$from, $to]);
     $views = (int)val('SELECT COALESCE(SUM(views),0) FROM metric_hourly WHERE hour >= ? AND hour < ?', [$from, $to]);
     $replied = (int)val("SELECT COUNT(*) FROM social_comments WHERE status = 'dibalas' AND replied_at >= ? AND replied_at < ?", [$from, $to]);
+    $effect = effect_for_period($from, $to);
     $content = ['kpi' => [
             ['label' => 'Naskah disusun', 'value' => $produced], ['label' => 'Naskah tayang', 'value' => $published], ['label' => 'Pengiriman kanal web', 'value' => $sent],
             ['label' => 'Tayangan kanal web', 'value' => $views], ['label' => 'Komentar dibalas', 'value' => $replied], ['label' => 'Kanal sehat', 'value' => "{$k['channels_ok']}/{$k['channels_total']}"],
@@ -357,12 +358,15 @@ function build_report(?array $u, string $period, bool $auto, ?float $endTs = nul
         'iekp' => $iekp,
         'channels_top' => array_map(fn($c) => [$c['name'], $c['sent'], $c['views'], $c['failed']], array_slice($a['distribution']['channels'], 0, 10)),
         'alerts' => array_map(fn($x) => $x['text'], $s['alerts']),
-        'decisions' => array_map(fn($d) => $d['title'], $s['decisions'])];
+        'decisions' => array_map(fn($d) => $d['title'], $s['decisions']), 'effect' => $effect];
     $data = "Periode {$period} " . substr($from, 0, 10) . ' s.d. ' . substr($to, 0, 10) . "\n" . implode("\n", array_map(fn($x) => "{$x['label']}: {$x['value']}", $content['kpi']))
         . "\nIsu: " . implode('; ', array_map(fn($i) => "{$i[0]} ({$i[1]} naskah, negatif {$i[4]})", array_slice($content['issues'], 0, 5)))
-        . "\nIEKP: " . implode('; ', array_map(fn($i) => "{$i['issue']} {$i['score']}", $iekp)) . "\nPerlu perhatian: " . implode('; ', $content['alerts']);
+        . "\nIEKP: " . implode('; ', array_map(fn($i) => "{$i['issue']} {$i['score']}", $iekp)) . "\nPerlu perhatian: " . implode('; ', $content['alerts'])
+        . "\nEfektivitas sebaran: " . implode('; ', array_map(fn($f) => $f['title'] . ' — ' . $f['text'], array_slice($effect['findings'], 0, 5)));
     $nar = ai_narrative($u, 'laporan', 'menulis ringkasan eksekutif laporan berkala komunikasi publik untuk pimpinan.', $data,
-        "Pada periode ini disusun {$produced} naskah dan {$published} tayang, dengan {$sent} pengiriman ke kanal web wilayah. " . ($content['alerts'] ? 'Perlu perhatian: ' . implode('; ', array_slice($content['alerts'], 0, 3)) . '.' : 'Tidak ada isu kritis.'));
+        "Pada periode ini disusun {$produced} naskah dan {$published} tayang, dengan {$sent} pengiriman ke kanal web wilayah. " . ($content['alerts'] ? 'Perlu perhatian: ' . implode('; ', array_slice($content['alerts'], 0, 3)) . '.' : 'Tidak ada isu kritis.')
+        . ($effect['kpi']['drafts'] > 0 ? ' Sebaran konten menjangkau ' . number_format($effect['kpi']['reach'], 0, ',', '.') . ' orang dengan tingkat keterlibatan ' . number_format($effect['kpi']['er'] * 100, 1, ',', '.') . '%'
+            . ($effect['delta']['reach'] !== null ? ', jangkauan ' . ($effect['delta']['reach'] >= 0 ? 'naik ' : 'turun ') . number_format(abs($effect['delta']['reach']) * 100, 1, ',', '.') . '% dibanding periode sebelumnya' : '') . '.' : ''));
     $label = ['harian' => 'Harian', 'mingguan' => 'Mingguan', 'bulanan' => 'Bulanan'][$period];
     return insert('reports', ['period' => $period, 'period_start' => $from, 'period_end' => $to, 'title' => "Laporan {$label} Komunikasi Publik · " . substr($from, 0, 10) . ($days > 1 ? ' s.d. ' . substr(iso_from_ts((float)ts_from_iso($to) - 1), 0, 10) : ''),
         'content' => jenc($content), 'summary' => $nar['text'], 'ai_mode' => $nar['mode'], 'auto' => $auto ? 1 : 0, 'created_by' => $u['id'] ?? null, 'created_at' => now_iso()]);
