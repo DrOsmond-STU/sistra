@@ -376,9 +376,22 @@ function register_routes_kak_m8(Router $r): void
     $r->add('POST', '/api/reports', function () {
         $u = require_roles('pimpinan', 'analis', 'redaktur', 'admin');
         $p = (string)(json_body()['period'] ?? ''); if (!in_array($p, ['harian', 'mingguan', 'bulanan'], true)) fail(422, 'Periode harus harian/mingguan/bulanan');
-        $id = build_report($u, $p, false, microtime(true) + 86400);
-        audit_record($u, 'laporan.buat', 'report', $id, ['periode' => $p]);
-        send_json(['id' => $id], 201);
+        $sim = !empty(json_body()['simulasi']);
+        $GLOBALS['SISTRA_AI_FALLBACK'] = null;
+        $id = build_report($u, $p, false, microtime(true) + 86400, $sim);
+        audit_record($u, 'laporan.buat', 'report', $id, ['periode' => $p, 'simulasi' => $sim]);
+        send_json(['id' => $id, 'ai_mode' => (string)val('SELECT ai_mode FROM reports WHERE id = ?', [$id]), 'ai_fallback' => $GLOBALS['SISTRA_AI_FALLBACK'] ?? null], 201);
+    });
+    // susun ulang hanya ringkasan eksekutif (SISTRA AGENT, atau mode simulasi bila dipilih/ gagal); angka laporan tidak berubah
+    $r->add('POST', '/api/reports/(\d+)/summary', function ($id) {
+        $u = require_roles('pimpinan', 'analis', 'redaktur', 'admin');
+        $x = one('SELECT * FROM reports WHERE id = ?', [(int)$id]); if (!$x) fail(404, 'Laporan tidak ditemukan');
+        $sim = !empty(json_body()['simulasi']);
+        $GLOBALS['SISTRA_AI_FALLBACK'] = null;
+        $nar = report_summary($u, (array)report_content_with_effect($x), (string)$x['period'], (string)$x['period_start'], (string)$x['period_end'], $sim);
+        q('UPDATE reports SET summary = ?, ai_mode = ? WHERE id = ?', [$nar['text'], $nar['mode'], $x['id']]);
+        audit_record($u, 'laporan.ringkasan_ulang', 'report', $x['id'], ['mode' => $nar['mode'], 'simulasi' => $sim]);
+        send_json(['summary' => $nar['text'], 'ai_mode' => $nar['mode'], 'ai_fallback' => $GLOBALS['SISTRA_AI_FALLBACK'] ?? null]);
     });
     $r->add('GET', '/api/reports/(\d+)', function ($id) {
         current_user();

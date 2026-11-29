@@ -45,9 +45,9 @@ export default function AiAssistant() {
     const next = [...msgs, { role: "user" as const, content }];
     setMsgs(next); setText(""); setBusy(true); setErr("");
     try {
-      const r = await api<{ reply: string; mode: string }>("/ai/chat", { method: "POST", body: { page: PAGE_NAME[loc.pathname] ?? loc.pathname, messages: next.slice(-12) } });
+      const r = await api<{ reply: string; mode: string; fallback?: string }>("/ai/chat", { method: "POST", body: { page: PAGE_NAME[loc.pathname] ?? loc.pathname, messages: next.slice(-12) } });
       setMode(r.mode);
-      setMsgs([...next, { role: "assistant", content: r.reply }]);
+      setMsgs([...next, { role: "assistant", content: r.fallback ? `${r.reply}\n\n(Mode simulasi: SISTRA AGENT sedang galat — ${r.fallback})` : r.reply }]);
     } catch (e) {
       setErr((e as Error).message);
     } finally {

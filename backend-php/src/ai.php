@@ -43,7 +43,13 @@ function ai_save_config(array $patch): void
     rename($tmp, ai_config_path());
 }
 /** Penanaman data demo memaksa mode simulasi agar tidak pernah memanggil (dan menagih) API Claude. */
-function ai_live(): bool { if (!empty($GLOBALS['SISTRA_AI_OFF'])) return false; $c = ai_config(); return $c['enabled'] && $c['api_key'] !== '' && ai_lib_ready(); }
+function ai_live(): bool
+{
+    if (!empty($GLOBALS['SISTRA_AI_OFF'])) return false;
+    $c = ai_config();
+    if (getenv('SISTRA_AI_FORCE_LIVE') === '1') return (bool)$c['enabled']; // hanya untuk uji kegagalan SISTRA AGENT
+    return $c['enabled'] && $c['api_key'] !== '' && ai_lib_ready();
+}
 function ai_status(): array
 {
     $c = ai_config();
@@ -239,7 +245,14 @@ function ai_chat(?array $u, array $history, string $page, string $context): arra
         . "Pengguna: {$u['full_name']} (peran: " . implode(', ', jdec($u['roles'])) . "). Halaman yang sedang dibuka: {$page}.\n"
         . "Jawab ringkas dan praktis. Gunakan data ringkasan di bawah bila relevan; jangan mengarang angka di luar itu. Bila diminta menyusun konten, beri draf yang siap disunting.\n"
         . "Anda tidak dapat menjalankan aksi di aplikasi (menyetujui, menayangkan, membalas); arahkan pengguna ke menu yang tepat.\n\nRINGKASAN DATA SAAT INI:\n{$context}";
-    $r = ai_call($u, 'asisten', $sys, $msgs, null, 'medium', 6000);
+    try {
+        $r = ai_call($u, 'asisten', $sys, $msgs, null, 'medium', 6000);
+    } catch (Throwable $e) {
+        // SISTRA AGENT galat → jawab dengan mode simulasi agar pengguna tetap mendapat ringkasan.
+        $why = $e instanceof HttpError ? $e->getMessage() : 'SISTRA AGENT tidak dapat dipakai saat ini';
+        error_log('ai_chat fallback simulasi: ' . $why);
+        return ['mode' => 'simulasi', 'fallback' => $why, 'reply' => sim_chat($q, $context)];
+    }
     return ['mode' => 'claude', 'model' => $r['model'], 'reply' => trim($r['text'])];
 }
 

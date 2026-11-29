@@ -103,8 +103,27 @@ export default function ReportsPage() {
   const [hv, setHv] = useState(0);
   const rep = useLoad(() => (sel ? api<Rep>(`/reports/${sel}`) : Promise.resolve(null)), [sel]);
   const [busy, run] = useBusy();
-  const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string } | null>(null);
   const [present, setPresent] = useState(false);
+  const [sim, setSim] = useState(() => { try { return localStorage.getItem("sistra.laporan.simulasi") === "1"; } catch { return false; } });
+  const changeSim = (v: boolean) => { setSim(v); try { localStorage.setItem("sistra.laporan.simulasi", v ? "1" : "0"); } catch { /* penyimpanan tidak tersedia */ } };
+  const [retry, setRetry] = useState<string | null>(null); // periode yang gagal karena SISTRA AGENT; tawarkan mode simulasi
+  const AGENT_FALLBACK = "SISTRA AGENT tidak dapat menyusun ringkasan saat ini, sehingga ringkasan memakai mode simulasi (templat dari data nyata; angka tetap benar).";
+  const create = (p: string, simulasi: boolean) => run(p, async () => {
+    setRetry(null);
+    try {
+      const x = await api<{ id: number; ai_mode: string; ai_fallback: string | null }>("/reports", { method: "POST", body: { period: p, simulasi } });
+      list.reload(); setSel(x.id);
+      setMsg(x.ai_fallback ? { kind: "warn", text: `Laporan ${p} disusun. ${AGENT_FALLBACK} (${x.ai_fallback})` } : { kind: "ok", text: `Laporan ${p} disusun${x.ai_mode === "simulasi" ? " dengan mode simulasi" : ""}.` });
+    } catch (e) { const m = (e as Error).message; setMsg({ kind: "error", text: m }); if (/SISTRA AGENT/i.test(m)) setRetry(p); }
+  });
+  const resummarize = (simulasi: boolean) => run("sum", async () => {
+    try {
+      const x = await api<{ ai_mode: string; ai_fallback: string | null }>(`/reports/${r!.id}/summary`, { method: "POST", body: { simulasi } });
+      rep.reload();
+      setMsg(x.ai_fallback ? { kind: "warn", text: `${AGENT_FALLBACK} (${x.ai_fallback})` } : { kind: "ok", text: `Ringkasan eksekutif disusun ulang${x.ai_mode === "simulasi" ? " dengan mode simulasi" : " oleh SISTRA AGENT"}.` });
+    } catch (e) { setMsg({ kind: "error", text: (e as Error).message }); }
+  });
   useEffect(() => { if (!sel && list.data?.length) setSel((list.data.find((x) => !x.empty) ?? list.data[0]).id); }, [list.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showEmpty, setShowEmpty] = useState(false);
   const [help, setHelp] = useState(() => { try { return localStorage.getItem("sistra.laporan.bantuan") !== "tutup"; } catch { return true; } });
@@ -121,9 +140,14 @@ export default function ReportsPage() {
           <h1>Laporan Berkala <span className="muted" style={{ fontWeight: 400 }}>· M8 S61</span></h1>
           <p className="sub" style={{ marginBottom: 0 }}>Laporan harian & mingguan terbit otomatis; laporan bulanan dapat disusun kapan saja. Ringkasan eksekutif disusun SISTRA AGENT dari data.</p>
         </div>
-        {hasRole("pimpinan", "analis", "redaktur", "admin") && <div className="row">{["harian", "mingguan", "bulanan"].map((p) => (
-          <button key={p} disabled={!!busy} onClick={() => run(p, async () => { try { const x = await api<{ id: number }>("/reports", { method: "POST", body: { period: p } }); list.reload(); setSel(x.id); setMsg({ kind: "ok", text: `Laporan ${p} disusun.` }); } catch (e) { setMsg({ kind: "error", text: (e as Error).message }); } })}>
-            {busy === p ? "Menyusun…" : `+ ${p[0].toUpperCase() + p.slice(1)}`}</button>))}</div>}
+        {hasRole("pimpinan", "analis", "redaktur", "admin") && (
+          <div className="stack" style={{ gap: 6, alignItems: "flex-end" }}>
+            <div className="row">{["harian", "mingguan", "bulanan"].map((p) => (
+              <button key={p} disabled={!!busy} onClick={() => create(p, sim)}>{busy === p ? "Menyusun…" : `+ ${p[0].toUpperCase() + p.slice(1)}`}</button>))}</div>
+            <label className="row small" style={{ gap: 6 }} title="Ringkasan eksekutif disusun dari templat tanpa memanggil SISTRA AGENT; angka laporan tetap dari data nyata">
+              <input type="checkbox" checked={sim} onChange={(e) => changeSim(e.target.checked)} />Mode simulasi (tanpa SISTRA AGENT)</label>
+          </div>
+        )}
       </div>
       <details className="card no-print" open={help} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o !== help) toggleHelp(o); }}>
         <summary><b>Apa itu Laporan Berkala?</b></summary>
@@ -138,6 +162,7 @@ export default function ReportsPage() {
         </div>
       </details>
       {msg && <Msg kind={msg.kind}>{msg.text}</Msg>}
+      {retry && <div className="row no-print"><button className="primary" disabled={!!busy} onClick={() => create(retry, true)}>Susun laporan {retry} dengan mode simulasi</button><span className="small muted">Angka tetap dari data nyata; hanya narasi ringkasan memakai templat.</span></div>}
       <div className="split" style={{ gridTemplateColumns: "minmax(0,.6fr) minmax(0,1.4fr)" }}>
         <div className="card table-wrap no-print">
           <div className="row between small" style={{ padding: "4px 6px" }}>
@@ -154,7 +179,13 @@ export default function ReportsPage() {
         {r && (
           <div className="card stack" style={{ gap: 12 }}>
             <div className="row between no-print">
-              <ModeChip mode={r.ai_mode} />
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <ModeChip mode={r.ai_mode} />
+                {hasRole("pimpinan", "analis", "redaktur", "admin") && <>
+                  <button className="sm" disabled={!!busy} onClick={() => resummarize(false)} title="Susun ulang ringkasan eksekutif oleh SISTRA AGENT (otomatis jatuh ke simulasi bila gagal)">{busy === "sum" ? "Menyusun…" : "Susun ulang ringkasan"}</button>
+                  {r.ai_mode !== "simulasi" && <button className="sm ghost" disabled={!!busy} onClick={() => resummarize(true)}>Ringkasan simulasi</button>}
+                </>}
+              </div>
               <div className="row">
                 <button className="sm" onClick={() => downloadFile(`/reports/${r.id}/docx`, `laporan-${r.id}.docx`)}>Unduh DOCX</button>
                 <ReportEmailButton reportId={r.id} title={r.title} onSent={() => setHv((n) => n + 1)} />

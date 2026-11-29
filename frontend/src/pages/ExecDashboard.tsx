@@ -27,15 +27,17 @@ export default function ExecDashboard() {
   const [brief, setBrief] = useState<{ text: string; mode: string } | null>(null);
   const [briefing, setBriefing] = useState(false);
   const [briefErr, setBriefErr] = useState("");
+  const [briefWarn, setBriefWarn] = useState("");
 
   const askBrief = async () => {
-    setBriefing(true); setBriefErr("");
+    setBriefing(true); setBriefErr(""); setBriefWarn("");
     try {
-      const r = await api<{ reply: string; mode: string }>("/ai/chat", {
+      const r = await api<{ reply: string; mode: string; fallback?: string }>("/ai/chat", {
         method: "POST",
         body: { page: "dashboard-eksekutif", messages: [{ role: "user", content: "Susun ringkasan eksekutif 5 poin untuk pimpinan hari ini: kondisi produksi, keputusan yang menunggu, risiko media sosial, kesehatan 39 kanal, dan rekomendasi tindakan." }] },
       });
       setBrief({ text: r.reply, mode: r.mode });
+      if (r.fallback) setBriefWarn(`SISTRA AGENT sedang galat (${r.fallback}). Ringkasan di bawah memakai mode simulasi dari data SISTRA; coba lagi nanti untuk ringkasan SISTRA AGENT.`);
     } catch (e) {
       setBriefErr((e as Error).message);
     } finally {
@@ -63,6 +65,7 @@ export default function ExecDashboard() {
       </div>
 
       {briefErr && <Msg kind="error">{briefErr}</Msg>}
+      {briefWarn && <Msg kind="warn">{briefWarn}</Msg>}
       {brief && (
         <div className="card stack" style={{ gap: 8 }}>
           <div className="row between"><h2 style={{ margin: 0 }}>Ringkasan eksekutif</h2><ModeChip mode={brief.mode} /></div>

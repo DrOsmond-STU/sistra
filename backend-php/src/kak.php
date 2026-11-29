@@ -338,7 +338,32 @@ function report_period_range(string $period, float $endTs): array
     $end = (float)strtotime(gmdate('Y-m-d', (int)$endTs) . 'T00:00:00Z');
     return [iso_from_ts($end - $days * 86400), iso_from_ts($end), $days];
 }
-function build_report(?array $u, string $period, bool $auto, ?float $endTs = null): int
+/** Bahan ringkasan eksekutif (untuk SISTRA AGENT) dan teks cadangan mode simulasi, disusun dari isi laporan. @return array{0:string,1:string} */
+function report_narrative_parts(array $c, string $period, string $from, string $to): array
+{
+    $v = fn(string $l) => (int)(array_column($c['kpi'] ?? [], 'value', 'label')[$l] ?? 0);
+    [$produced, $published, $sent] = [$v('Naskah disusun'), $v('Naskah tayang'), $v('Pengiriman kanal web')];
+    $effect = $c['effect'] ?? null;
+    $data = "Periode {$period} " . substr($from, 0, 10) . ' s.d. ' . substr($to, 0, 10) . "\n" . implode("\n", array_map(fn($x) => "{$x['label']}: {$x['value']}", $c['kpi'] ?? []))
+        . "\nIsu: " . implode('; ', array_map(fn($i) => "{$i[0]} ({$i[1]} naskah, negatif {$i[4]})", array_slice($c['issues'] ?? [], 0, 5)))
+        . "\nIEKP: " . implode('; ', array_map(fn($i) => "{$i['issue']} {$i['score']}", $c['iekp'] ?? [])) . "\nPerlu perhatian: " . implode('; ', $c['alerts'] ?? [])
+        . ($effect ? "\nEfektivitas sebaran: " . implode('; ', array_map(fn($f) => $f['title'] . ' — ' . $f['text'], array_slice($effect['findings'], 0, 5))) : '');
+    $fallback = ($produced + $published + $sent === 0 ? 'Tidak ada naskah baru yang disusun atau tayang dan tidak ada pengiriman ke kanal web pada periode ini. ' : "Pada periode ini disusun {$produced} naskah dan {$published} tayang, dengan {$sent} pengiriman ke kanal web wilayah. ")
+        . (!empty($c['alerts']) ? 'Perlu perhatian: ' . implode('; ', array_slice($c['alerts'], 0, 3)) . '.' : 'Tidak ada isu kritis.')
+        . ($effect && $effect['kpi']['drafts'] > 0 ? ' Sebaran konten menjangkau ' . number_format($effect['kpi']['reach'], 0, ',', '.') . ' orang dengan tingkat keterlibatan ' . number_format($effect['kpi']['er'] * 100, 1, ',', '.') . '%'
+            . ($effect['delta']['reach'] !== null ? ', jangkauan ' . ($effect['delta']['reach'] >= 0 ? 'naik ' : 'turun ') . number_format(abs($effect['delta']['reach']) * 100, 1, ',', '.') . '% dibanding periode sebelumnya' : '') . '.' : '');
+    return [$data, $fallback];
+}
+
+/** Susun ringkasan eksekutif: SISTRA AGENT bila tersedia, mode simulasi bila dimatikan atau gagal. @return array{mode:string,text:string} */
+function report_summary(?array $u, array $content, string $period, string $from, string $to, bool $simulate): array
+{
+    [$data, $fallback] = report_narrative_parts($content, $period, $from, $to);
+    $go = fn() => ai_narrative($u, 'laporan', 'menulis ringkasan eksekutif laporan berkala komunikasi publik untuk pimpinan.', $data, $fallback);
+    return $simulate ? ai_off($go) : $go();
+}
+
+function build_report(?array $u, string $period, bool $auto, ?float $endTs = null, bool $simulate = false): int
 {
     [$from, $to, $days] = report_period_range($period, $endTs ?? microtime(true));
     $s = exec_summary(); $a = analytics_overview(max(7, $days)); $k = $s['kpi'];
@@ -359,20 +384,17 @@ function build_report(?array $u, string $period, bool $auto, ?float $endTs = nul
         'channels_top' => array_map(fn($c) => [$c['name'], $c['sent'], $c['views'], $c['failed']], array_slice($a['distribution']['channels'], 0, 10)),
         'alerts' => array_map(fn($x) => $x['text'], $s['alerts']),
         'decisions' => array_map(fn($d) => $d['title'], $s['decisions']), 'effect' => $effect];
-    $data = "Periode {$period} " . substr($from, 0, 10) . ' s.d. ' . substr($to, 0, 10) . "\n" . implode("\n", array_map(fn($x) => "{$x['label']}: {$x['value']}", $content['kpi']))
-        . "\nIsu: " . implode('; ', array_map(fn($i) => "{$i[0]} ({$i[1]} naskah, negatif {$i[4]})", array_slice($content['issues'], 0, 5)))
-        . "\nIEKP: " . implode('; ', array_map(fn($i) => "{$i['issue']} {$i['score']}", $iekp)) . "\nPerlu perhatian: " . implode('; ', $content['alerts'])
-        . "\nEfektivitas sebaran: " . implode('; ', array_map(fn($f) => $f['title'] . ' — ' . $f['text'], array_slice($effect['findings'], 0, 5)));
-    $nar = ai_narrative($u, 'laporan', 'menulis ringkasan eksekutif laporan berkala komunikasi publik untuk pimpinan.', $data,
-        ($produced + $published + $sent === 0 ? 'Tidak ada naskah baru yang disusun atau tayang dan tidak ada pengiriman ke kanal web pada periode ini. ' : "Pada periode ini disusun {$produced} naskah dan {$published} tayang, dengan {$sent} pengiriman ke kanal web wilayah. ") . ($content['alerts'] ? 'Perlu perhatian: ' . implode('; ', array_slice($content['alerts'], 0, 3)) . '.' : 'Tidak ada isu kritis.')
-        . ($effect['kpi']['drafts'] > 0 ? ' Sebaran konten menjangkau ' . number_format($effect['kpi']['reach'], 0, ',', '.') . ' orang dengan tingkat keterlibatan ' . number_format($effect['kpi']['er'] * 100, 1, ',', '.') . '%'
-            . ($effect['delta']['reach'] !== null ? ', jangkauan ' . ($effect['delta']['reach'] >= 0 ? 'naik ' : 'turun ') . number_format(abs($effect['delta']['reach']) * 100, 1, ',', '.') . '% dibanding periode sebelumnya' : '') . '.' : ''));
+    $nar = report_summary($u, $content, $period, $from, $to, $simulate);
     $label = ['harian' => 'Harian', 'mingguan' => 'Mingguan', 'bulanan' => 'Bulanan'][$period];
     return insert('reports', ['period' => $period, 'period_start' => $from, 'period_end' => $to, 'title' => "Laporan {$label} Komunikasi Publik · " . substr($from, 0, 10) . ($days > 1 ? ' s.d. ' . substr(iso_from_ts((float)ts_from_iso($to) - 1), 0, 10) : ''),
         'content' => jenc($content), 'summary' => $nar['text'], 'ai_mode' => $nar['mode'], 'auto' => $auto ? 1 : 0, 'created_by' => $u['id'] ?? null, 'created_at' => now_iso()]);
 }
 /** Terbitkan otomatis laporan harian (kemarin) dan mingguan (Senin) bila belum ada — dipanggil saat daftar laporan dibuka. */
 function ensure_scheduled_reports(): void
+{
+    try { ensure_scheduled_reports_run(); } catch (Throwable $e) { error_log('Laporan otomatis gagal: ' . get_class($e) . ' ' . substr($e->getMessage(), 0, 200)); } // daftar laporan tetap tampil
+}
+function ensure_scheduled_reports_run(): void
 {
     $today = (float)strtotime(gmdate('Y-m-d') . 'T00:00:00Z');
     if (!one("SELECT id FROM reports WHERE period = 'harian' AND period_end = ?", [iso_from_ts($today)])) build_report(null, 'harian', true, $today);

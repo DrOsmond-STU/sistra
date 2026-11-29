@@ -140,3 +140,43 @@ def test_reports_list_flags_empty_and_creates_fresh_reports(db_bulk, client, log
     # admin boleh menyusun laporan; operator tidak
     assert client.post("/api/reports", headers=login("admin"), json={"period": "mingguan"}).status_code == 201
     assert client.post("/api/reports", headers=login("operator"), json={"period": "mingguan"}).status_code == 403
+
+
+def test_report_survives_agent_failure_and_has_simulation_mode(db_bulk, client, login):
+    import json
+    import os
+    import pathlib
+    import subprocess
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    # 1) SISTRA AGENT "tersedia" tetapi panggilannya gagal: ringkasan otomatis memakai mode simulasi, laporan tetap terbit
+    code = ('require "src/app.php"; init_schema(); $id = build_report(null, "harian", false); '
+            'echo json_encode(["id" => $id, "row" => one("SELECT ai_mode, summary FROM reports WHERE id = ?", [$id]), "fb" => $GLOBALS["SISTRA_AI_FALLBACK"] ?? null]);')
+    out = subprocess.run(["php", "-r", code], cwd=root, capture_output=True, text=True, check=True,
+                         env={**os.environ, "SISTRA_AI_FORCE_LIVE": "1", "SISTRA_DATA_DIR": os.environ["SISTRA_DATA_DIR"]}).stdout
+    j = json.loads(out[out.index("{"):])
+    assert j["row"]["ai_mode"] == "simulasi" and j["row"]["summary"].startswith("[SIMULASI]") and j["fb"]
+    # 2) mode simulasi dipilih pengguna; ringkasan dapat disusun ulang tanpa mengubah angka laporan
+    h = login("admin")
+    r = client.post("/api/reports", headers=h, json={"period": "mingguan", "simulasi": True})
+    assert r.status_code == 201 and r.json()["ai_mode"] == "simulasi" and r.json()["ai_fallback"] is None
+    rid = r.json()["id"]
+    before = client.get(f"/api/reports/{rid}", headers=h).json()
+    s = client.post(f"/api/reports/{rid}/summary", headers=h, json={"simulasi": True})
+    assert s.status_code == 200 and s.json()["ai_mode"] == "simulasi" and s.json()["summary"].startswith("[SIMULASI]")
+    s2 = client.post(f"/api/reports/{rid}/summary", headers=h, json={})  # tanpa kunci SISTRA AGENT: tetap simulasi, tidak galat
+    assert s2.status_code == 200 and s2.json()["ai_mode"] == "simulasi"
+    after = client.get(f"/api/reports/{rid}", headers=h).json()
+    assert after["content"]["kpi"] == before["content"]["kpi"] and after["summary"]
+    assert client.post(f"/api/reports/{rid}/summary", headers=login("operator"), json={}).status_code == 403
+    assert client.post("/api/reports/999999/summary", headers=h, json={}).status_code == 404
+    # 3) daftar laporan tidak pernah gagal karena SISTRA AGENT
+    assert client.get("/api/reports", headers=h).status_code == 200
+
+    # 4) asisten/ringkasan pimpinan (/api/ai/chat) juga jatuh ke simulasi saat SISTRA AGENT galat
+    code = ('require "src/app.php"; init_schema(); $u = one("SELECT * FROM users WHERE username = ?", ["admin"]) ?: one("SELECT * FROM users LIMIT 1"); '
+            'echo json_encode(ai_chat($u, [["role" => "user", "content" => "Susun ringkasan eksekutif"]], "dashboard-eksekutif", "ctx"));')
+    out = subprocess.run(["php", "-r", code], cwd=root, capture_output=True, text=True, check=True,
+                         env={**os.environ, "SISTRA_AI_FORCE_LIVE": "1", "SISTRA_DATA_DIR": os.environ["SISTRA_DATA_DIR"]}).stdout
+    c = json.loads(out[out.index("{"):])
+    assert c["mode"] == "simulasi" and c["reply"] and c["fallback"]

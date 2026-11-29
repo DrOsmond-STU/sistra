@@ -167,8 +167,16 @@ function ai_narrative(?array $u, string $feature, string $task, string $data, st
         ai_log($u, $feature, 'simulasi', null, 0, 0, 0, true);
         return ['mode' => 'simulasi', 'text' => "[SIMULASI] {$fallback}"];
     }
-    $r = ai_call($u, $feature, "Tugas: {$task}", [['role' => 'user', 'content' =>
-        "Tulis dalam 3–5 paragraf pendek Bahasa Indonesia baku: temuan utama, apa yang berhasil, yang perlu diperbaiki, dan rekomendasi tindakan. "
-        . "Gunakan HANYA angka pada data berikut.\n\nDATA:\n{$data}"]], null, 'low', 3000);
-    return ['mode' => 'claude', 'model' => $r['model'], 'text' => trim($r['text'])];
+    try {
+        $r = ai_call($u, $feature, "Tugas: {$task}", [['role' => 'user', 'content' =>
+            "Tulis dalam 3–5 paragraf pendek Bahasa Indonesia baku: temuan utama, apa yang berhasil, yang perlu diperbaiki, dan rekomendasi tindakan. "
+            . "Gunakan HANYA angka pada data berikut.\n\nDATA:\n{$data}"]], null, 'low', 3000);
+        return ['mode' => 'claude', 'model' => $r['model'], 'text' => trim($r['text'])];
+    } catch (Throwable $e) {
+        // SISTRA AGENT gagal (kunci ditolak, kredit habis, sibuk, jaringan): narasi memakai mode simulasi agar laporan tetap dapat dilihat
+        error_log('SISTRA AGENT (narasi ' . $feature . '): ' . get_class($e) . ' ' . substr($e->getMessage(), 0, 200));
+        $GLOBALS['SISTRA_AI_FALLBACK'] = $e instanceof HttpError ? $e->getMessage() : 'SISTRA AGENT tidak dapat dipakai saat ini';
+        ai_log($u, $feature, 'simulasi', null, 0, 0, 0, true);
+        return ['mode' => 'simulasi', 'text' => "[SIMULASI] {$fallback}"];
+    }
 }
