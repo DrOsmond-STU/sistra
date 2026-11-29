@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { to: "/data", label: "Data & CRUD", icon: "ni-collection", group: "Data" },
   { to: "/naskah", label: "Daftar Naskah", icon: "ni-bullet-list-67" },
   { to: "/pengaturan-agent", label: "Pengaturan SISTRA AGENT", icon: "ni-atom", roles: ["admin"], group: "Sistem" },
+  { to: "/pengaturan-email", label: "Pengaturan Email", icon: "ni-email-83", roles: ["admin"] },
   { to: "/audit", label: "Jejak Audit", icon: "ni-lock-circle-open", roles: ["auditor"] },
   { to: "/pengguna", label: "Pengguna", icon: "ni-single-02", roles: ["admin"] },
 ];

@@ -225,7 +225,7 @@ function register_routes(Router $r): void
         send_json(['ok' => true, 'detail' => 'Kata sandi diganti. Silakan masuk kembali.']);
     });
     $r->add('GET', '/api/units', function () { current_user(); send_json(array_map('unit_out', all('SELECT * FROM units ORDER BY code'))); });
-    $r->add('GET', '/api/users', function () { require_roles('admin'); send_json(array_map('user_out', all('SELECT * FROM users ORDER BY username'))); });
+    $r->add('GET', '/api/users', function () { require_roles('admin'); send_json(array_map(fn($u) => user_out($u) + ['email' => (string)($u['email'] ?? '')], all('SELECT * FROM users ORDER BY username'))); });
     $r->add('POST', '/api/users', function () {
         $admin = require_roles('admin');
         $b = json_body();
@@ -238,10 +238,11 @@ function register_routes(Router $r): void
         $clr = parse_level((string)($b['clearance'] ?? 'TERBUKA'));
         if (one('SELECT id FROM users WHERE username = ?', [$un])) fail(409, 'Nama pengguna sudah dipakai');
         $unit = unit_by_code((string)($b['unit_code'] ?? ''));
-        $id = insert('users', ['username' => $un, 'full_name' => $fn, 'nip' => (string)($b['nip'] ?? ''), 'unit_id' => $unit['id'], 'roles' => jenc($roles),
+        $em = trim((string)($b['email'] ?? '')); if ($em !== '' && !mail_valid_email($em)) fail(422, 'Alamat email tidak valid');
+        $id = insert('users', ['username' => $un, 'full_name' => $fn, 'nip' => (string)($b['nip'] ?? ''), 'unit_id' => $unit['id'], 'roles' => jenc($roles), 'email' => $em,
             'clearance' => $clr, 'password_hash' => password_hash($pw, PASSWORD_DEFAULT), 'active' => 1, 'created_at' => now_iso()]);
         audit_record($admin, 'user.buat', 'user', $id, ['username' => $un, 'roles' => $roles, 'clearance' => $clr]);
-        send_json(user_out(one('SELECT * FROM users WHERE id = ?', [$id])), 201);
+        $nu = one('SELECT * FROM users WHERE id = ?', [$id]); send_json(user_out($nu) + ['email' => (string)$nu['email']], 201);
     });
     $r->add('PATCH', '/api/users/(\d+)', function ($id) {
         $admin = require_roles('admin');
@@ -263,8 +264,12 @@ function register_routes(Router $r): void
             $ch['unit'] = [val('SELECT code FROM units WHERE id = ?', [$u['unit_id']]), $unit['code']];
             q('UPDATE users SET unit_id = ? WHERE id = ?', [$unit['id'], $u['id']]);
         }
+        if (array_key_exists('email', $b)) {
+            $em = trim((string)$b['email']); if ($em !== '' && !mail_valid_email($em)) fail(422, 'Alamat email tidak valid');
+            $ch['email'] = [$u['email'] !== '' ? mail_mask((string)$u['email']) : '', $em !== '' ? mail_mask($em) : '']; q('UPDATE users SET email = ? WHERE id = ?', [$em, $u['id']]);
+        }
         audit_record($admin, 'user.ubah', 'user', $u['id'], $ch);
-        send_json(user_out(one('SELECT * FROM users WHERE id = ?', [$u['id']])));
+        $nu = one('SELECT * FROM users WHERE id = ?', [$u['id']]); send_json(user_out($nu) + ['email' => (string)$nu['email']]);
     });
 
     // ---------- dashboard & audit ----------

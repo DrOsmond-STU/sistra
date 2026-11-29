@@ -1,6 +1,7 @@
 import SpreadPanel from "../components/Spread";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { ReportEmailButton, ReportEmailHistory } from "../components/ReportEmail";
 import { api, downloadFile } from "../api";
 import { useAuth } from "../auth";
 import { ModeChip, useBusy } from "../components/kit";
@@ -97,7 +98,9 @@ function Slides({ r, onClose }: { r: Rep; onClose: () => void }) {
 export default function ReportsPage() {
   const { hasRole } = useAuth();
   const list = useLoad(() => api<RepItem[]>("/reports"), []);
-  const [sel, setSel] = useState<number | null>(null);
+  const [params] = useSearchParams();
+  const [sel, setSel] = useState<number | null>(Number(params.get("id")) || null);
+  const [hv, setHv] = useState(0);
   const rep = useLoad(() => (sel ? api<Rep>(`/reports/${sel}`) : Promise.resolve(null)), [sel]);
   const [busy, run] = useBusy();
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -130,6 +133,7 @@ export default function ReportsPage() {
               <ModeChip mode={r.ai_mode} />
               <div className="row">
                 <button className="sm" onClick={() => downloadFile(`/reports/${r.id}/docx`, `laporan-${r.id}.docx`)}>Unduh DOCX</button>
+                <ReportEmailButton reportId={r.id} title={r.title} onSent={() => setHv((n) => n + 1)} />
                 <button className="sm" onClick={() => window.print()}>Cetak / simpan PDF</button>
                 <button className="sm primary" onClick={() => setPresent(true)}>▶ Mode presentasi</button>
               </div>
@@ -144,6 +148,7 @@ export default function ReportsPage() {
             <div className="table-wrap"><h3>Kanal dengan tayangan tertinggi</h3><table><thead><tr><th>Kanal</th><th className="num">Kirim</th><th className="num">Tayangan</th><th className="num">Gagal</th></tr></thead>
               <tbody>{r.content.channels_top.map((x) => <tr key={String(x[0])}><td>{x[0]}</td><td className="num">{x[1]}</td><td className="num">{nf.format(Number(x[2]))}</td><td className="num">{x[3]}</td></tr>)}</tbody></table></div>
             {r.content.effect && <EffectSection e={r.content.effect} />}
+            <ReportEmailHistory reportId={r.id} version={hv} />
             <SpreadPanel since={r.period_start} until={r.period_end} title="Sebaran penayangan pada periode laporan" />
             {!!r.content.alerts.length && <div><h3>Perlu perhatian</h3><ul>{r.content.alerts.map((a) => <li key={a}>{a}</li>)}</ul></div>}
           </div>

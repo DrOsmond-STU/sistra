@@ -212,17 +212,17 @@ function seed_kak(): void
         // komentar sebelum vs selama kampanye (S57)
         $accId = $accs[0]['id'];
         $beforeH = (-$s) * 24; $len = max(1, -$s) * 24;
-        foreach (range(0, 27) as $j) {
-            $neg = $j % 10 < ($code === 'DIS-HOAKS' ? 6 : 5);
+        foreach (range(0, 43) as $j) {
+            $neg = $j % 10 < ($code === 'DIS-HOAKS' ? 7 : 6);
             insert('social_comments', ['account_id' => $accId, 'issue_id' => $iss[$code], 'author' => 'warga_' . (8000 + $ci * 100 + $j), 'text' => $neg ? 'Masih bingung, katanya program dihentikan?' : 'Terima kasih infonya, jadi jelas.',
-                'at' => $at($beforeH + 2 + ($j / 28) * ($len - 4)), 'category' => $neg ? 'hoaks' : 'apresiasi', 'sentiment' => $neg ? 'negatif' : 'positif', 'priority' => $neg ? 'sedang' : 'rendah', 'reason' => 'Data contoh periode sebelum kampanye',
-                'status' => 'dibalas', 'reply_text' => 'Terima kasih. Informasi resmi tersedia di kanal pemerintah.', 'replied_by' => $U['operator'], 'replied_at' => $at($beforeH + 1 + ($j / 28) * ($len - 4)), 'ai_mode' => 'simulasi']);
+                'at' => $at($beforeH + 2 + ($j / 44) * ($len - 4)), 'category' => $neg ? 'hoaks' : 'apresiasi', 'sentiment' => $neg ? 'negatif' : 'positif', 'priority' => $neg ? 'sedang' : 'rendah', 'reason' => 'Data contoh periode sebelum kampanye',
+                'status' => 'dibalas', 'reply_text' => 'Terima kasih. Informasi resmi tersedia di kanal pemerintah.', 'replied_by' => $U['operator'], 'replied_at' => $at($beforeH + 1 + ($j / 44) * ($len - 4)), 'ai_mode' => 'simulasi']);
         }
-        foreach (range(0, 35) as $j) {
+        foreach (range(0, 51) as $j) {
             $neg = $j % 10 < ($code === 'DIS-HOAKS' ? 2 : 3);
             insert('social_comments', ['account_id' => $accId, 'issue_id' => $iss[$code], 'author' => 'warga_' . (8500 + $ci * 100 + $j), 'text' => $neg ? 'Kenapa di daerah kami belum ada info?' : 'Sudah cek di kanal resmi, ternyata hoaks. Terima kasih.',
-                'at' => $at(max(1, $beforeH - 2 - ($j / 36) * max(4, $beforeH - 4))), 'category' => $neg ? 'keluhan' : 'apresiasi', 'sentiment' => $neg ? 'negatif' : 'positif', 'priority' => $neg ? 'sedang' : 'rendah',
-                'reason' => 'Data contoh periode kampanye', 'status' => 'dibalas', 'reply_text' => 'Terima kasih atas masukannya.', 'replied_by' => $U['operator'], 'replied_at' => $at(max(0.5, $beforeH - 3 - ($j / 36) * max(4, $beforeH - 4))), 'ai_mode' => 'simulasi']);
+                'at' => $at(max(1, $beforeH - 2 - ($j / 52) * max(4, $beforeH - 4))), 'category' => $neg ? 'keluhan' : 'apresiasi', 'sentiment' => $neg ? 'negatif' : 'positif', 'priority' => $neg ? 'sedang' : 'rendah',
+                'reason' => 'Data contoh periode kampanye', 'status' => 'dibalas', 'reply_text' => 'Terima kasih atas masukannya.', 'replied_by' => $U['operator'], 'replied_at' => $at(max(0.5, $beforeH - 3 - ($j / 52) * max(4, $beforeH - 4))), 'ai_mode' => 'simulasi']);
         }
     }
 

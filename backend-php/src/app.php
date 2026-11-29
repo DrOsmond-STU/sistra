@@ -31,6 +31,7 @@ require __DIR__ . '/seed_photos.php';
 require __DIR__ . '/seed_fix.php';
 require __DIR__ . '/spread.php';
 require __DIR__ . '/effect.php';
+require __DIR__ . '/mailer.php';
 
 /** Migrasi M4–M7 sekali per basis data (penanda di data_dir). Data contoh hanya ditanam pada basis data demo. */
 function ensure_m47(): void
@@ -101,6 +102,20 @@ function ensure_spread(): void
     try {
         if (is_file($mark)) return;
         if ((int)val('SELECT COUNT(*) FROM social_accounts') > 0) tx(fn() => seed_spread());
+        touch($mark);
+    } finally { flock($lock, LOCK_UN); fclose($lock); }
+}
+
+/** Kolom email pengguna + log pengiriman email laporan (penanda .mail-schema-v1); berlaku untuk semua basis data. */
+function ensure_mail_schema(): void
+{
+    $mark = data_dir() . '/.mail-schema-v1';
+    if (is_file($mark)) return;
+    $lock = fopen(data_dir() . '/.seed.lock', 'c');
+    flock($lock, LOCK_EX);
+    try {
+        if (is_file($mark)) return;
+        migrate_mail();
         touch($mark);
     } finally { flock($lock, LOCK_UN); fclose($lock); }
 }
@@ -237,6 +252,7 @@ function sistra_handle(): void
         ensure_kak();
         ensure_spread_schema();
         ensure_effect_schema();
+        ensure_mail_schema();
         // Penanaman data demo massal hanya pada permintaan baca di luar proses masuk, dengan anggaran waktu kecil,
         // agar tidak pernah menahan login.
         if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); ensure_spread(); ensure_timeline(); ensure_effect(); }
@@ -251,6 +267,7 @@ function sistra_handle(): void
         register_routes_geo($router);
         register_routes_spread($router);
         register_routes_effect($router);
+        register_routes_mail($router);
         $pdo = db();
         $writes = $method !== 'GET' || preg_match('#^/api/(documents/\d+(/versions/\d+/download)?|audit/verify|reports(/\d+/docx)?|m7/queue|m7/channels/[A-Z0-9-]+|public/v1/.*)$#', $path);
         if ($writes) tx_begin();

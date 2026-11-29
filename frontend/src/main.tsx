@@ -13,6 +13,7 @@ import ReportsPage from "./pages/Reports";
 import StudioPage from "./pages/Studio";
 import AnalyticsPage from "./pages/Analytics";
 import EffectivenessPage from "./pages/Effectiveness";
+import MailSettingsPage from "./pages/MailSettings";
 import DistributionPage from "./pages/Distribution";
 import DataCrudPage from "./pages/DataCrud";
 import MapPage from "./pages/MapPage";
@@ -43,6 +44,7 @@ function Guarded() {
         <Route index element={<ExecDashboard />} />
         <Route path="analitik" element={<AnalyticsPage />} />
         <Route path="efektivitas" element={<EffectivenessPage />} />
+        <Route path="pengaturan-email" element={<MailSettingsPage />} />
         <Route path="produksi" element={<ProductionPage />} />
         <Route path="editorial" element={<EditorialPage />} />
         <Route path="kalender" element={<CalendarPage />} />

@@ -389,6 +389,18 @@ function register_routes_kak_m8(Router $r): void
     $r->add('GET', '/api/reports/(\d+)/docx', function ($id) {
         $u = current_user();
         $x = one('SELECT * FROM reports WHERE id = ?', [(int)$id]); if (!$x) fail(404, 'Laporan tidak ditemukan');
+        $data = report_docx_bytes($x, $u, 'Diunduh oleh ');
+        audit_record($u, 'laporan.unduh_docx', 'report', $x['id']);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode('laporan-' . $x['period'] . '-' . substr($x['period_start'], 0, 10) . '.docx'));
+        header('Content-Length: ' . strlen($data));
+        echo $data;
+    });
+}
+
+/** Berkas DOCX laporan berkala (dipakai unduhan dan lampiran email). */
+function report_docx_bytes(array $x, array $u, string $footer): string
+{
         $c = report_content_with_effect($x);
         $xml = docx_p('SISTRA · Laporan Berkala Komunikasi Publik', true, 20, '1C5CAB') . docx_p($x['title'], true, 32)
             . docx_p('Disusun ' . substr($x['created_at'], 0, 16) . ' UTC · ' . ($x['auto'] ? 'terbit otomatis' : 'disusun manual') . ' · Data contoh bersifat sintetis', false, 18, '6F6E69')
@@ -400,12 +412,6 @@ function register_routes_kak_m8(Router $r): void
             . (isset($c['effect']) ? effect_docx_section($c['effect']) : '')
             . spread_report_docx((string)$x['period_start'], (string)$x['period_end'])
             . docx_p('Perlu perhatian', true, 26) . docx_p(implode("\n", array_map(fn($a) => "• $a", $c['alerts'] ?? [])) ?: '-')
-            . docx_p('Diunduh oleh ' . $u['full_name'] . ' (' . $u['username'] . ') · ' . now_iso(), false, 16, '6F6E69');
-        $data = build_docx($xml);
-        audit_record($u, 'laporan.unduh_docx', 'report', $x['id']);
-        header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode('laporan-' . $x['period'] . '-' . substr($x['period_start'], 0, 10) . '.docx'));
-        header('Content-Length: ' . strlen($data));
-        echo $data;
-    });
+            . docx_p($footer . $u['full_name'] . ' (' . $u['username'] . ') · ' . now_iso(), false, 16, '6F6E69');
+            return build_docx($xml);
 }
