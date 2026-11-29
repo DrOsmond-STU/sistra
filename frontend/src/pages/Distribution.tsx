@@ -1,3 +1,4 @@
+import DeliveryHistory from "../components/DeliveryHistory";
 import SendButton from "../components/SendDialog";
 import SpreadPanel, { SpreadChips, useSpreadCounts } from "../components/Spread";
 import { useEffect, useState } from "react";
@@ -20,6 +21,7 @@ export default function DistributionPage() {
   const ready = useLoad(() => api<Card[]>("/m7/ready"), []);
   const counts = useSpreadCounts((ready.data ?? []).filter((d) => d.status === "tayang").map((d) => d.id));
   const [sel, setSel] = useState<Card | null>(null);
+  const [hv, setHv] = useState(0);
   const [dist, setDist] = useState<Distribution[]>([]);
   const [scope, setScope] = useState<Scope>("semua");
   const [picked, setPicked] = useState<string[]>([]);
@@ -141,7 +143,8 @@ export default function DistributionPage() {
                   {sel.status === "disetujui" && <span className="small muted">Naskah akan berstatus Tayang setelah disalurkan; tanda tangan persetujuan diverifikasi dulu.</span>}
                 </div>
               ) : <div className="small muted">Penyaluran dilakukan oleh Operator Kanal.</div>}
-              <div><SendButton draft={{ id: sel.id, title: sel.title, status: sel.status, province_name: sel.province_name }} className="" onDone={() => { ready.reload(); channels.reload(); api<Distribution[]>("/m7/distributions", { query: { draft_id: sel.id } }).then(setDist).catch(() => undefined); }} /></div>
+              <div><SendButton draft={{ id: sel.id, title: sel.title, status: sel.status, province_name: sel.province_name }} className="" onDone={() => { ready.reload(); channels.reload(); setHv((n) => n + 1); api<Distribution[]>("/m7/distributions", { query: { draft_id: sel.id } }).then(setDist).catch(() => undefined); }} /></div>
+              <DeliveryHistory draftId={sel.id} version={hv} />
               {!!dist.length && (
                 <div className="table-wrap" style={{ maxHeight: 300, overflowY: "auto" }}>
                   <table>

@@ -1,3 +1,4 @@
+import DeliveryHistory from "./DeliveryHistory";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { fmtDateTime, nf } from "../format";
@@ -212,6 +213,7 @@ function SpreadModalWrap({ id, onClose }: { id: number; onClose: () => void }) {
       <div className="modal spread-modal">
         <div className="modal-head"><h2 style={{ margin: 0 }}>Sebaran penayangan naskah #{id}</h2><button type="button" className="ghost sm" onClick={onClose} aria-label="Tutup">✕</button></div>
         <SpreadPanel draftId={id} title="Di mana naskah ini tayang" />
+        <DeliveryHistory draftId={id} />
       </div>
     </div>
   );

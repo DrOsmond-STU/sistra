@@ -127,3 +127,45 @@ function fix_demo_data(): void
         if ($ids) q('UPDATE press_packs SET asset_ids = ? WHERE id = ?', [jenc($ids), $pk['id']]);
     }
 }
+
+/**
+ * Urutan waktu pengiriman yang masuk akal: tugas unggah, paket media (beserta tautan & unduhannya), dan kolaborasi mitra
+ * tidak boleh mendahului penayangan/persetujuan naskahnya. Hanya baris yang janggal yang digeser; selisih waktu antarbaris dipertahankan.
+ */
+function fix_timeline(): void
+{
+    $now = microtime(true);
+    $base = fn(array $d) => (float)ts_from_iso((string)($d['published_at'] ?: $d['approved_at']));
+    // tugas unggah
+    foreach (all("SELECT t.id, t.created_at, t.planned_at, t.posted_at, t.status, d.published_at, d.approved_at FROM post_tasks t JOIN drafts d ON d.id = t.draft_id
+                  WHERE COALESCE(d.published_at, d.approved_at) IS NOT NULL AND t.created_at < COALESCE(d.published_at, d.approved_at) ORDER BY t.id") as $t) {
+        $b = $base($t); $c = (float)ts_from_iso($t['created_at']);
+        $target = min($b + 300 + ($t['id'] * 53) % 3600, $now - 900);
+        if ($target <= $c) continue;
+        $delta = $target - $c;
+        $planned = (float)ts_from_iso($t['planned_at']) + $delta;
+        $posted = $t['posted_at'] ? min((float)ts_from_iso($t['posted_at']) + $delta, $now - 120) : null;
+        if ($t['status'] !== 'menunggu') $planned = min($planned, ($posted ?? $now) - 300);
+        $created = min($target, $planned - 300);
+        q('UPDATE post_tasks SET created_at = ?, planned_at = ?, posted_at = ? WHERE id = ?', [iso_from_ts($created), iso_from_ts($planned), $posted ? iso_from_ts($posted) : null, $t['id']]);
+    }
+    // paket media
+    foreach (all("SELECT p.id, p.created_at, p.expires_at, d.published_at, d.approved_at FROM press_packs p JOIN drafts d ON d.id = p.draft_id
+                  WHERE COALESCE(d.published_at, d.approved_at) IS NOT NULL AND p.created_at < COALESCE(d.published_at, d.approved_at) ORDER BY p.id") as $p) {
+        $b = $base($p); $c = (float)ts_from_iso($p['created_at']);
+        $target = min($b + 600 + ($p['id'] * 71) % 7200, $now - 900);
+        if ($target <= $c) continue;
+        $delta = $target - $c;
+        q('UPDATE press_packs SET created_at = ?, expires_at = ? WHERE id = ?', [iso_from_ts($target), iso_from_ts((float)ts_from_iso($p['expires_at']) + $delta), $p['id']]);
+        foreach (all('SELECT id, created_at, expires_at FROM press_links WHERE pack_id = ?', [$p['id']]) as $l)
+            q('UPDATE press_links SET created_at = ?, expires_at = ? WHERE id = ?', [iso_from_ts(min((float)ts_from_iso($l['created_at']) + $delta, $now - 600)), iso_from_ts((float)ts_from_iso($l['expires_at']) + $delta), $l['id']]);
+        foreach (all('SELECT id, at FROM press_downloads WHERE pack_id = ?', [$p['id']]) as $x)
+            q('UPDATE press_downloads SET at = ? WHERE id = ?', [iso_from_ts(max($target + 60, min((float)ts_from_iso($x['at']) + $delta, $now - 60))), $x['id']]);
+    }
+    // kolaborasi mitra/KOL
+    foreach (all("SELECT c.id, c.posted_at, d.published_at, d.approved_at FROM partner_collabs c JOIN drafts d ON d.id = c.draft_id
+                  WHERE c.posted_at IS NOT NULL AND COALESCE(d.published_at, d.approved_at) IS NOT NULL AND c.posted_at < COALESCE(d.published_at, d.approved_at) ORDER BY c.id") as $c) {
+        $target = min($base($c) + 3600 + ($c['id'] * 977) % 86400, $now - 600);
+        if ($target > (float)ts_from_iso($c['posted_at'])) q('UPDATE partner_collabs SET posted_at = ? WHERE id = ?', [iso_from_ts($target), $c['id']]);
+    }
+}

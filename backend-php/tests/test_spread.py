@@ -107,3 +107,61 @@ def test_report_docx_contains_spread_section(db_bulk, client, login):
     assert r.status_code == 200
     xml = zipfile.ZipFile(io.BytesIO(r.content)).read("word/document.xml").decode()
     assert "Sebaran penayangan" in xml and "Instagram" in xml and "Jenis media berita" in xml
+
+
+def test_delivery_history_for_published_draft(db_bulk, client, login):
+    from datetime import datetime, timedelta, timezone
+    h = login("redaktur")
+    ids = _tayang(client, h, 6)
+    for i in ids:
+        r = client.get("/api/spread/history", headers=h, params={"draft_id": i})
+        assert r.status_code == 200
+        j = r.json()
+        ev = j["events"]
+        assert ev == sorted(ev, key=lambda e: e["at"], reverse=True)  # terbaru di atas
+        kinds = {e["channel"] for e in ev}
+        assert {"web", "medsos", "media", "status"} <= kinds
+        sp = client.get("/api/spread", headers=h, params={"draft_id": i}).json()
+        assert j["summary"]["media"] == sp["media"]["pickups"]
+        assert j["summary"]["web"]["terkirim"] == sp["web"]["deliveries"]
+        assert j["summary"]["medsos"]["diunggah"] + 0 >= 1
+        for e in ev:
+            assert e["count"] >= 1 and e["items"] and e["title"] and e["tone"] in {"good", "warn", "bad", "info", "muted"}
+            assert e["count"] >= len(e["items"]) or len(e["items"]) == 80
+            assert all(it["url"] is None or it["url"].startswith("https://") for it in e["items"])
+        # kejadian pengiriman tidak mendahului penayangan/persetujuan naskahnya (toleransi untuk naskah yang baru disetujui)
+        d = client.get(f"/api/drafts/{i}", headers=h).json()
+        base = d.get("published_at") or d["approved_at"]
+        if base and datetime.fromisoformat(base.replace("Z", "+00:00")) < datetime.now(timezone.utc) - timedelta(hours=3):
+            early = [e for e in ev if e["channel"] in {"medsos", "paket", "media", "web"} and e["kind"] not in {"ditarik"} and e["at"] < base[:19]]
+            assert not early, early[:2]
+    assert client.get("/api/spread/history", headers=h, params={"draft_id": 999999}).status_code == 404
+    assert client.get("/api/spread/history", headers=h).status_code == 422 or client.get("/api/spread/history", headers=h).status_code == 404
+    assert client.get("/api/spread/history", params={"draft_id": ids[0]}).status_code == 401
+
+
+def test_delivery_history_records_new_sends(db_bulk, client, login):
+    op, ro = login("operator"), login("redaktur")
+    d = next(x for x in client.get("/api/drafts", headers=op, params={"status": "disetujui"}).json() if not x.get("province_code"))
+    before = client.get("/api/spread/history", headers=op, params={"draft_id": d["id"]}).json()
+    # kirim ke kanal web nasional + dua akun medsos, lalu batalkan satu tugas
+    r = client.post("/api/m7/distribute", headers=op, json={"draft_id": d["id"], "scope": "nasional"})
+    assert r.status_code == 200 and r.json()["sent"] >= 1
+    accs = [a for a in client.get("/api/m6/accounts", headers=op).json() if a["active"] and a["scope"] == "nasional"][:2]
+    made = []
+    for a in accs:
+        t = client.post("/api/m6/tasks", headers=ro, json={"draft_id": d["id"], "account_ids": [a["id"]], "override_quota": True})
+        assert t.status_code == 201, t.text
+        made += t.json()
+    assert client.post(f"/api/m6/tasks/{made[0]['id']}/cancel", headers=ro).status_code == 200
+    j = client.get("/api/spread/history", headers=op, params={"draft_id": d["id"]}).json()
+    b, a = before["summary"], j["summary"]
+    assert a["web"]["terkirim"] >= 1 and a["medsos"]["menunggu"] == b["medsos"]["menunggu"] + 1 and a["medsos"]["batal"] == b["medsos"]["batal"] + 1
+    web = [e for e in j["events"] if e["channel"] == "web" and e["kind"] == "terkirim"]
+    assert web and web[0]["actor"] and web[0]["count"] == a["web"]["terkirim"] and web[0]["items"][0]["label"]
+    sumk = lambda hist, k: sum(e["count"] for e in hist["events"] if e["kind"] == k)
+    assert sumk(j, "tugas") == sumk(before, "tugas") + 2
+    batal = [e for e in j["events"] if e["kind"] == "batal"]
+    assert len(batal) == 1 and batal[0]["actor"] == "Redaktur (contoh)" and batal[0]["items"][0]["label"].endswith(accs[0]["handle"])
+    assert any(e["kind"] == "tayang" for e in j["events"])  # penyaluran pertama menjadikan naskah Tayang
+    assert len(j["events"]) > len(before["events"])

@@ -104,6 +104,21 @@ function ensure_spread(): void
     } finally { flock($lock, LOCK_UN); fclose($lock); }
 }
 
+/** Urutan waktu pengiriman yang runtut (tugas unggah, paket media, kolaborasi tidak mendahului penayangan), sekali jalan (penanda .timeline-v1). */
+function ensure_timeline(): void
+{
+    $mark = data_dir() . '/.timeline-v1';
+    if (is_file($mark) || getenv('SISTRA_SEED_DEMO') === '0') return;
+    if (!is_file(data_dir() . '/.spread-v1')) return;
+    $lock = fopen(data_dir() . '/.seed.lock', 'c');
+    flock($lock, LOCK_EX);
+    try {
+        if (is_file($mark)) return;
+        if ((int)val('SELECT COUNT(*) FROM social_accounts') > 0) tx(fn() => fix_timeline());
+        touch($mark);
+    } finally { flock($lock, LOCK_UN); fclose($lock); }
+}
+
 /** Perbaikan kelengkapan & konsistensi data contoh, sekali jalan setelah semua data contoh siap (penanda .fix-v1). */
 function ensure_fix(): void
 {
@@ -190,7 +205,7 @@ function sistra_handle(): void
         ensure_spread_schema();
         // Penanaman data demo massal hanya pada permintaan baca di luar proses masuk, dengan anggaran waktu kecil,
         // agar tidak pernah menahan login.
-        if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); ensure_spread(); }
+        if ($method === 'GET' && !str_starts_with($path, '/api/auth/')) { ensure_bulk(); ensure_media(); ensure_photos(); ensure_fix(); ensure_spread(); ensure_timeline(); }
         ensure_geo();
         $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($len > ini_bytes((string)ini_get('post_max_size'))) fail(413, 'Permintaan melebihi batas ukuran unggah server');

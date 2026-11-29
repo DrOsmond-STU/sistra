@@ -197,3 +197,20 @@ def test_demo_data_complete_and_consistent(db_bulk):
     assert one("SELECT COUNT(*) FROM api_clients c WHERE last_used_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM api_calls a WHERE a.client_id = c.id)") == 0
     assert one("SELECT COUNT(*) FROM assets WHERE mime = 'image/jpeg' AND coverage_id IS NOT NULL") >= 20
     db.close()
+
+
+def test_delivery_timeline_is_consistent(db_bulk):
+    """Tugas unggah, paket media, unduhan, dan kolaborasi tidak mendahului penayangan/persetujuan naskahnya."""
+    import os, sqlite3
+    db = sqlite3.connect(f"file:{os.environ['SISTRA_DATA_DIR']}/sistra.db?mode=ro", uri=True)
+    one = lambda s: db.execute(s).fetchone()[0]
+    base = "COALESCE(d.published_at, d.approved_at)"
+    recent = f"{base} < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')"  # naskah yang baru disetujui saat penanaman dikecualikan
+    assert one(f"SELECT COUNT(*) FROM post_tasks t JOIN drafts d ON d.id = t.draft_id WHERE {recent} AND t.created_at < {base}") == 0
+    assert one(f"SELECT COUNT(*) FROM post_tasks t JOIN drafts d ON d.id = t.draft_id WHERE {recent} AND t.posted_at < {base}") == 0
+    assert one(f"SELECT COUNT(*) FROM press_packs p JOIN drafts d ON d.id = p.draft_id WHERE {recent} AND p.created_at < {base}") == 0
+    assert one(f"SELECT COUNT(*) FROM partner_collabs c JOIN drafts d ON d.id = c.draft_id WHERE {recent} AND c.posted_at < {base}") == 0
+    assert one("SELECT COUNT(*) FROM press_downloads x JOIN press_packs p ON p.id = x.pack_id WHERE x.at < p.created_at") == 0
+    assert one("SELECT COUNT(*) FROM post_tasks WHERE planned_at < created_at OR posted_at < created_at") == 0
+    now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+    assert one(f"SELECT COUNT(*) FROM post_tasks WHERE posted_at > {now}") == 0 and one(f"SELECT COUNT(*) FROM press_packs WHERE created_at > {now}") == 0

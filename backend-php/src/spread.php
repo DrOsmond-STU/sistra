@@ -235,6 +235,11 @@ function register_routes_spread(Router $r): void
         [$sc, $sp] = spread_scope();
         send_json(spread_data($sc, $sp));
     });
+    // riwayat pengiriman satu naskah: /api/spread/history?draft_id=1
+    $r->add('GET', '/api/spread/history', function () {
+        current_user();
+        send_json(spread_history(qint('draft_id', 0, 1, PHP_INT_MAX)));
+    });
     // hitungan ringkas untuk daftar naskah: /api/spread/counts?ids=1,2,3
     $r->add('GET', '/api/spread/counts', function () {
         current_user();
@@ -269,4 +274,96 @@ function spread_report_docx(string $from, string $to): string
         $xml .= docx_p('Media berita yang memuat (30 teratas)', true, 22)
             . docx_table(['Media', 'Jenis', 'Alamat situs', 'Pemuatan'], array_map(fn($m) => [$m['name'], $m['type_label'], (string)($m['url'] ?? '-'), $n($m['pickups'])], array_slice($s['media']['items'], 0, 30)));
     return $xml;
+}
+
+// ------------------------------------------------------------------------------------------------ riwayat pengiriman per naskah
+/** Kumpulkan baris ke dalam kejadian: kunci (jenis + pelaku + jendela 15 menit) → satu kejadian berisi banyak butir. */
+function spread_events_add(array &$ev, string $channel, string $kind, string $tone, string $title, ?string $at, ?string $actor, array $item, ?string $detail = null, bool $group = true, int $win = 900): void
+{
+    if (!$at) return;
+    $bucket = $group ? (int)floor((float)ts_from_iso($at) / $win) : $item['label'] . $at;
+    $k = "$channel|$kind|" . ($actor ?? '-') . "|$bucket";
+    if (!isset($ev[$k])) $ev[$k] = ['id' => substr(md5($k), 0, 12), 'at' => $at, 'channel' => $channel, 'kind' => $kind, 'tone' => $tone, 'title' => $title, 'actor' => $actor, 'detail' => $detail, 'items' => []];
+    if ($at < $ev[$k]['at']) $ev[$k]['at'] = $at;
+    $ev[$k]['items'][] = $item;
+}
+
+/**
+ * Riwayat pengiriman satu naskah, terbaru di atas: penayangan di kanal web, tugas & unggahan medsos, pemuatan media berita,
+ * serta paket media. Kejadian sejenis yang berdekatan (±15 menit, pelaku sama) digabung agar daftar tetap ringkas.
+ * @return array{summary:array,events:array}
+ */
+function spread_history(int $draftId): array
+{
+    $d = one('SELECT id, title, status, published_at, approved_at FROM drafts WHERE id = ?', [$draftId]);
+    if (!$d) fail(404, 'Naskah tidak ditemukan');
+    $names = [];
+    $who = function ($id) use (&$names): ?string { if (!$id) return null; return $names[$id] ??= user_name((int)$id); };
+    $ev = [];
+
+    // kanal web
+    $dist = all('SELECT x.*, c.name cname, c.type ctype, c.code ccode FROM distributions x JOIN channels c ON c.id = x.channel_id WHERE x.draft_id = ? ORDER BY x.id', [$draftId]);
+    $distIds = array_column($dist, 'id');
+    foreach ($dist as $x) {
+        $item = ['label' => $x['cname'], 'sub' => null, 'url' => spread_http($x['url']), 'status' => $x['status']];
+        $actor = $who($x['created_by']);
+        if ($x['sent_at']) spread_events_add($ev, 'web', 'terkirim', 'good', 'Terkirim ke kanal web', $x['sent_at'], $actor, ['sub' => number_format((int)$x['views'], 0, ',', '.') . ' tayangan'] + $item);
+        elseif ($x['status'] === 'gagal') spread_events_add($ev, 'web', 'gagal', 'bad', 'Gagal dikirim ke kanal web', $x['created_at'], $actor, ['sub' => $x['error']] + $item);
+        elseif ($x['status'] === 'terjadwal') spread_events_add($ev, 'web', 'jadwal', 'info', 'Dijadwalkan ke kanal web', $x['created_at'], $actor, ['sub' => 'rencana ' . substr((string)$x['scheduled_at'], 0, 16) . ' UTC'] + $item);
+        if ($x['status'] === 'ditarik' || $x['taken_down_at']) spread_events_add($ev, 'web', 'ditarik', 'warn', 'Ditarik dari kanal web', $x['taken_down_at'] ?: $x['created_at'], null, ['sub' => $x['takedown_reason']] + $item, null);
+    }
+
+    // medsos resmi
+    $tasks = all('SELECT t.*, a.platform, a.handle, a.name aname FROM post_tasks t JOIN social_accounts a ON a.id = t.account_id WHERE t.draft_id = ? ORDER BY t.id', [$draftId]);
+    $taskIds = array_column($tasks, 'id');
+    foreach ($tasks as $t) {
+        $label = (SPREAD_PLATFORMS[$t['platform']] ?? $t['platform']) . ' ' . $t['handle'];
+        spread_events_add($ev, 'medsos', 'tugas', 'info', 'Tugas unggah dibuat untuk petugas akun', $t['created_at'], $who($t['created_by']),
+            ['label' => $label, 'sub' => 'rencana ' . substr((string)$t['planned_at'], 0, 16) . ' UTC · sekarang ' . $t['status'], 'url' => null, 'status' => $t['status']]);
+        if ($t['status'] === 'diunggah' && $t['posted_at'])
+            spread_events_add($ev, 'medsos', 'unggah', 'good', 'Sudah diunggah ke akun medsos', $t['posted_at'], $who($t['posted_by']),
+                ['label' => $label, 'sub' => $t['reach'] ? 'jangkauan ' . number_format((int)$t['reach'], 0, ',', '.') : null, 'url' => spread_http($t['posted_url']), 'status' => 'diunggah']);
+    }
+
+    // jejak audit untuk kejadian yang tidak tersimpan di barisnya (coba ulang, batal)
+    $audit = [];
+    if ($distIds) $audit = array_merge($audit, all("SELECT * FROM audit_events WHERE object_type = 'distribution' AND object_id IN (" . implode(',', array_fill(0, count($distIds), '?')) . ") AND action IN ('distribusi.ulang', 'distribusi.batal_jadwal') ORDER BY seq", array_map('strval', $distIds)));
+    if ($taskIds) $audit = array_merge($audit, all("SELECT * FROM audit_events WHERE object_type = 'post_task' AND object_id IN (" . implode(',', array_fill(0, count($taskIds), '?')) . ") AND action = 'medsos.tugas_batal' ORDER BY seq", array_map('strval', $taskIds)));
+    $dById = array_column($dist, null, 'id'); $tById = array_column($tasks, null, 'id');
+    $uname = fn($u) => $u ? (val('SELECT full_name FROM users WHERE username = ?', [$u]) ?: $u) : null;
+    foreach ($audit as $a) {
+        if ($a['object_type'] === 'distribution' && isset($dById[(int)$a['object_id']])) {
+            $x = $dById[(int)$a['object_id']];
+            if ($a['action'] === 'distribusi.ulang') spread_events_add($ev, 'web', 'ulang', 'good', 'Kirim ulang ke kanal web berhasil', $a['at'], $uname($a['actor_username']), ['label' => $x['cname'], 'sub' => null, 'url' => spread_http($x['url']), 'status' => 'terkirim']);
+            else spread_events_add($ev, 'web', 'batal', 'muted', 'Jadwal ke kanal web dibatalkan', $a['at'], $uname($a['actor_username']), ['label' => $x['cname'], 'sub' => null, 'url' => null, 'status' => 'batal']);
+        } elseif ($a['object_type'] === 'post_task' && isset($tById[(int)$a['object_id']])) {
+            $t = $tById[(int)$a['object_id']];
+            spread_events_add($ev, 'medsos', 'batal', 'muted', 'Tugas unggah dibatalkan', $a['at'], $uname($a['actor_username']), ['label' => (SPREAD_PLATFORMS[$t['platform']] ?? $t['platform']) . ' ' . $t['handle'], 'sub' => null, 'url' => null, 'status' => 'batal']);
+        }
+    }
+
+    // media berita
+    foreach (all('SELECT p.*, m.name mname, m.type mtype FROM media_pickups p JOIN media_partners m ON m.id = p.partner_id WHERE p.draft_id = ? ORDER BY p.published_at', [$draftId]) as $p)
+        spread_events_add($ev, 'media', 'dimuat', 'good', 'Dimuat di media berita', $p['published_at'], null,
+            ['label' => $p['mname'], 'sub' => (SPREAD_MEDIA_TYPES[$p['mtype']] ?? $p['mtype']) . ' · ' . (['paket_pers' => 'dari paket pers', 'pantauan' => 'pantauan media', 'manual' => 'dicatat manual'][$p['source']] ?? $p['source']), 'url' => spread_http($p['url']), 'status' => 'dimuat'], null, true, 21600);
+
+    // paket media dan unduhannya
+    foreach (all('SELECT * FROM press_packs WHERE draft_id = ? ORDER BY id', [$draftId]) as $pk) {
+        spread_events_add($ev, 'paket', 'paket', 'info', 'Paket media dibuat', $pk['created_at'], $who($pk['created_by']), ['label' => $pk['title'], 'sub' => 'berlaku s.d. ' . substr((string)$pk['expires_at'], 0, 16) . ' UTC', 'url' => null, 'status' => 'paket']);
+        foreach (all('SELECT x.at, m.name FROM press_downloads x LEFT JOIN media_partners m ON m.id = x.partner_id WHERE x.pack_id = ? ORDER BY x.at', [$pk['id']]) as $dl)
+            spread_events_add($ev, 'paket', 'unduh', 'good', 'Paket media diunduh', $dl['at'], null, ['label' => $dl['name'] ?: 'Penerima paket', 'sub' => null, 'url' => null, 'status' => 'unduh']);
+    }
+
+    if ($d['published_at']) spread_events_add($ev, 'status', 'tayang', 'good', 'Naskah berstatus Tayang', $d['published_at'], null, ['label' => $d['title'], 'sub' => null, 'url' => null, 'status' => 'tayang'], null, false);
+
+    $out = array_values($ev);
+    usort($out, fn($a, $b) => strcmp($b['at'], $a['at']));
+    foreach ($out as &$e) { $e['count'] = count($e['items']); $e['items'] = array_slice($e['items'], 0, 80); }
+    unset($e);
+    $cnt = fn(array $rows, string $k, string $v) => count(array_filter($rows, fn($r) => $r[$k] === $v));
+    return ['draft' => ['id' => (int)$d['id'], 'title' => $d['title'], 'status' => $d['status']],
+        'summary' => ['web' => ['terkirim' => $cnt($dist, 'status', 'terkirim'), 'gagal' => $cnt($dist, 'status', 'gagal'), 'terjadwal' => $cnt($dist, 'status', 'terjadwal'), 'ditarik' => $cnt($dist, 'status', 'ditarik')],
+            'medsos' => ['menunggu' => $cnt($tasks, 'status', 'menunggu'), 'diunggah' => $cnt($tasks, 'status', 'diunggah'), 'batal' => $cnt($tasks, 'status', 'batal')],
+            'media' => (int)val('SELECT COUNT(*) FROM media_pickups WHERE draft_id = ?', [$draftId])],
+        'events' => $out];
 }

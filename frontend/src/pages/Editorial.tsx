@@ -1,3 +1,4 @@
+import DeliveryHistory from "../components/DeliveryHistory";
 import SendButton from "../components/SendDialog";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -50,6 +51,7 @@ function Detail({ id, team, onClose, onChanged }: { id: number; team: Board["tea
   const [sched, setSched] = useState({ channels: [] as string[], at: toLocalInput(new Date(Date.now() + 3600_000)) });
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string } | null>(null);
   const [busy, run] = useBusy();
+  const [hv, setHv] = useState(0);
   const channels = useLoad(() => api<Channel[]>("/channels"), []);
 
   const load = async () => {
@@ -100,7 +102,8 @@ function Detail({ id, team, onClose, onChanged }: { id: number; team: Board["tea
           {canEdit && <div><button className="sm" onClick={() => setEdit({ title: d.title, body: d.body })}>Sunting naskah</button></div>}
         </>
       )}
-      {(d.status === "disetujui" || d.status === "tayang") && <div><SendButton draft={d} onDone={() => { load().catch(() => undefined); onChanged(); }} /></div>}
+      {(d.status === "disetujui" || d.status === "tayang") && <div><SendButton draft={d} onDone={() => { load().catch(() => undefined); onChanged(); setHv((n) => n + 1); }} /></div>}
+      {["disetujui", "tayang", "ditarik"].includes(d.status) && <DeliveryHistory draftId={d.id} version={hv} />}
       {(d.status === "tayang" || d.status === "ditarik") && <SpreadPanel draftId={d.id} compact title={d.status === "ditarik" ? "Sebaran sebelum ditarik" : "Sebaran penayangan"} />}
 
       {d.allowed_actions.length > 0 && (

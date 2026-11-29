@@ -1,3 +1,4 @@
+import DeliveryHistory from "../components/DeliveryHistory";
 import SendButton from "../components/SendDialog";
 import SpreadPanel, { SpreadChips, useSpreadCounts } from "../components/Spread";
 import { useState, type FormEvent } from "react";
@@ -61,6 +62,7 @@ export default function DraftsPage() {
   const { user, hasRole } = useAuth();
   const [status, setStatus] = useState("");
   const [sel, setSel] = useState<Draft | null>(null);
+  const [hv, setHv] = useState(0);
   const [comment, setComment] = useState("");
   const [edit, setEdit] = useState<{ title: string; body: string } | null>(null);
   const [sched, setSched] = useState({ channels: [] as string[], at: toLocalInput(new Date(Date.now() + 3600_000)) });
@@ -166,7 +168,8 @@ export default function DraftsPage() {
               ) : (
                 <div className="body-text">{sel.body}</div>
               )}
-              {(sel.status === "disetujui" || sel.status === "tayang") && <div><SendButton draft={sel} onDone={() => { open(sel.id).catch(() => undefined); list.reload(); }} /></div>}
+              {(sel.status === "disetujui" || sel.status === "tayang") && <div><SendButton draft={sel} onDone={() => { open(sel.id).catch(() => undefined); list.reload(); setHv((n) => n + 1); }} /></div>}
+              {["disetujui", "tayang", "ditarik"].includes(sel.status) && <DeliveryHistory draftId={sel.id} version={hv} />}
               {(sel.status === "tayang" || sel.status === "ditarik") && <SpreadPanel draftId={sel.id} compact title="Sebaran penayangan" />}
               <dl className="kv">
                 <dt>Penulis</dt><dd>{sel.author_name}</dd>
