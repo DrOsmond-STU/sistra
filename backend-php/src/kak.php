@@ -364,7 +364,7 @@ function build_report(?array $u, string $period, bool $auto, ?float $endTs = nul
         . "\nIEKP: " . implode('; ', array_map(fn($i) => "{$i['issue']} {$i['score']}", $iekp)) . "\nPerlu perhatian: " . implode('; ', $content['alerts'])
         . "\nEfektivitas sebaran: " . implode('; ', array_map(fn($f) => $f['title'] . ' — ' . $f['text'], array_slice($effect['findings'], 0, 5)));
     $nar = ai_narrative($u, 'laporan', 'menulis ringkasan eksekutif laporan berkala komunikasi publik untuk pimpinan.', $data,
-        "Pada periode ini disusun {$produced} naskah dan {$published} tayang, dengan {$sent} pengiriman ke kanal web wilayah. " . ($content['alerts'] ? 'Perlu perhatian: ' . implode('; ', array_slice($content['alerts'], 0, 3)) . '.' : 'Tidak ada isu kritis.')
+        ($produced + $published + $sent === 0 ? 'Tidak ada naskah baru yang disusun atau tayang dan tidak ada pengiriman ke kanal web pada periode ini. ' : "Pada periode ini disusun {$produced} naskah dan {$published} tayang, dengan {$sent} pengiriman ke kanal web wilayah. ") . ($content['alerts'] ? 'Perlu perhatian: ' . implode('; ', array_slice($content['alerts'], 0, 3)) . '.' : 'Tidak ada isu kritis.')
         . ($effect['kpi']['drafts'] > 0 ? ' Sebaran konten menjangkau ' . number_format($effect['kpi']['reach'], 0, ',', '.') . ' orang dengan tingkat keterlibatan ' . number_format($effect['kpi']['er'] * 100, 1, ',', '.') . '%'
             . ($effect['delta']['reach'] !== null ? ', jangkauan ' . ($effect['delta']['reach'] >= 0 ? 'naik ' : 'turun ') . number_format(abs($effect['delta']['reach']) * 100, 1, ',', '.') . '% dibanding periode sebelumnya' : '') . '.' : ''));
     $label = ['harian' => 'Harian', 'mingguan' => 'Mingguan', 'bulanan' => 'Bulanan'][$period];
@@ -378,4 +378,12 @@ function ensure_scheduled_reports(): void
     if (!one("SELECT id FROM reports WHERE period = 'harian' AND period_end = ?", [iso_from_ts($today)])) build_report(null, 'harian', true, $today);
     $monday = $today - ((int)gmdate('N', (int)$today) - 1) * 86400;
     if (!one("SELECT id FROM reports WHERE period = 'mingguan' AND period_end = ?", [iso_from_ts($monday)])) build_report(null, 'mingguan', true, $monday);
+    $first = (float)strtotime(gmdate('Y-m-01') . 'T00:00:00Z'); // laporan bulanan terbit otomatis tiap awal bulan (30 hari sebelumnya)
+    if (!one("SELECT id FROM reports WHERE period = 'bulanan' AND period_end = ?", [iso_from_ts($first)])) build_report(null, 'bulanan', true, $first);
+    // sekali jalan: laporan mingguan & bulanan terkini (berakhir hari ini) agar halaman Laporan Berkala langsung berisi (penanda .reports-v2)
+    $mark = data_dir() . '/.reports-v2';
+    if (!is_file($mark)) {
+        foreach (['mingguan', 'bulanan'] as $p) if (!one('SELECT id FROM reports WHERE period = ? AND period_end = ?', [$p, iso_from_ts($today)])) build_report(null, $p, true, $today);
+        touch($mark);
+    }
 }

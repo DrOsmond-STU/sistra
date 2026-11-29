@@ -96,8 +96,9 @@ def test_periodic_reports_include_effectiveness(db_bulk, client, login):
     page = client.get("/api/effect", headers=h, params={"since": r["period_start"], "until": r["period_end"]}).json()
     assert page["kpi"]["drafts"] == e["kpi"]["drafts"] and page["kpi"]["reach"] == e["kpi"]["reach"] and page["kpi"]["engagement"] == e["kpi"]["engagement"]
     # laporan lama (tanpa snapshot) dihitung ulang saat dibuka dan ditandai
-    legacy = next(x for x in client.get("/api/reports", headers=h).json() if x["id"] > 5 and x["id"] != new.json()["id"])
-    lr = client.get(f"/api/reports/{legacy['id']}", headers=h).json()
+    cands = [x for x in client.get("/api/reports", headers=h).json() if x["id"] != new.json()["id"]]
+    legacy, lr = next(((x, r2) for x in cands if (r2 := client.get(f"/api/reports/{x['id']}", headers=h).json())["content"]["effect"]["snapshot"] is False), (None, None))
+    assert legacy, "harus ada laporan lama tanpa snapshot"
     le = lr["content"]["effect"]
     assert le["snapshot"] is False
     lp = client.get("/api/effect", headers=h, params={"since": lr["period_start"], "until": lr["period_end"]}).json()
@@ -110,3 +111,32 @@ def test_periodic_reports_include_effectiveness(db_bulk, client, login):
         assert d.status_code == 200 and "Efektivitas &amp; dampak sebaran konten" in xml
         assert ("Periode ini" in xml and "Sebelumnya" in xml) if has else "Tidak ada naskah tayang pada periode ini" in xml
     assert client.get(f"/api/reports/{new.json()['id']}").status_code == 401
+
+
+def test_reports_list_flags_empty_and_creates_fresh_reports(db_bulk, client, login):
+    import os
+    import pathlib
+    from datetime import datetime, timezone
+
+    h = login("pimpinan")
+    marker = pathlib.Path(os.environ["SISTRA_DATA_DIR"]) / ".reports-v2"
+    marker.unlink(missing_ok=True)  # meniru basis data lama: pembuatan laporan terkini sekali jalan belum berjalan
+    lst = client.get("/api/reports", headers=h).json()
+    assert marker.exists() and all(isinstance(x["empty"], bool) for x in lst)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00")
+    fresh = [x for x in lst if x["auto"] and x["period_end"].startswith(today) and x["period"] in ("mingguan", "bulanan")]
+    assert {x["period"] for x in fresh} == {"mingguan", "bulanan"}  # laporan terkini terbit otomatis
+    assert any(x["period"] == "bulanan" and x["auto"] and x["period_end"][8:10] == "01" for x in lst)  # bulanan awal bulan
+    # laporan yang berisi muncul di atas laporan kosong; yang berisi benar-benar punya aktivitas
+    full = next(x for x in lst if not x["empty"])
+    c = client.get(f"/api/reports/{full['id']}", headers=h).json()["content"]
+    assert sum(int(k["value"]) for k in c["kpi"] if k["label"] in ("Naskah disusun", "Naskah tayang", "Pengiriman kanal web")) > 0 or c["effect"]["kpi"]["drafts"] > 0
+    empties = [x for x in lst if x["empty"]]
+    assert empties, "data contoh harus memuat contoh periode tanpa aktivitas"
+    ce = client.get(f"/api/reports/{empties[0]['id']}", headers=h)
+    assert ce.json()["summary"] and ce.status_code == 200
+    # tidak dobel pada permintaan berikutnya
+    assert len(client.get("/api/reports", headers=h).json()) == len(lst)
+    # admin boleh menyusun laporan; operator tidak
+    assert client.post("/api/reports", headers=login("admin"), json={"period": "mingguan"}).status_code == 201
+    assert client.post("/api/reports", headers=login("operator"), json={"period": "mingguan"}).status_code == 403

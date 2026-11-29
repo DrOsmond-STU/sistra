@@ -8,7 +8,7 @@ import { ModeChip, useBusy } from "../components/kit";
 import { Msg, useLoad } from "../components/ui";
 import { fmtDate, fmtDateTime, nf } from "../format";
 
-interface RepItem { id: number; period: string; title: string; period_start: string; period_end: string; auto: boolean; ai_mode: string | null; created_at: string; author_name: string | null }
+interface RepItem { id: number; period: string; title: string; period_start: string; period_end: string; auto: boolean; ai_mode: string | null; created_at: string; author_name: string | null; empty?: boolean }
 interface Rep extends RepItem { summary: string; content: { kpi: { label: string; value: number | string }[]; issues: (string | number)[][]; iekp: { issue: string; score: number }[]; channels_top: (string | number)[][]; alerts: string[]; decisions: string[]; effect?: ReportEffect } }
 
 interface RChan { key: string; label: string; items: number; reach: number; engagement: number; er: number | null; per_item: number; share: number }
@@ -105,8 +105,15 @@ export default function ReportsPage() {
   const [busy, run] = useBusy();
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [present, setPresent] = useState(false);
-  useEffect(() => { if (!sel && list.data?.length) setSel(list.data[0].id); }, [list.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!sel && list.data?.length) setSel((list.data.find((x) => !x.empty) ?? list.data[0]).id); }, [list.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [showEmpty, setShowEmpty] = useState(false);
+  const [help, setHelp] = useState(() => { try { return localStorage.getItem("sistra.laporan.bantuan") !== "tutup"; } catch { return true; } });
+  const toggleHelp = (open: boolean) => { setHelp(open); try { localStorage.setItem("sistra.laporan.bantuan", open ? "buka" : "tutup"); } catch { /* penyimpanan tidak tersedia */ } };
   const r = rep.data;
+  const items = (list.data ?? []).filter((x) => showEmpty || !x.empty || x.id === sel);
+  const hidden = (list.data ?? []).length - items.length;
+  const latestFull = (list.data ?? []).find((x) => !x.empty);
+  const rEmpty = !!r && r.content.kpi.filter((k) => ["Naskah disusun", "Naskah tayang", "Pengiriman kanal web"].includes(k.label)).every((k) => Number(k.value) === 0) && !(r.content.effect && r.content.effect.kpi.drafts > 0);
   return (
     <div className="stack">
       <div className="row between no-print">
@@ -114,16 +121,33 @@ export default function ReportsPage() {
           <h1>Laporan Berkala <span className="muted" style={{ fontWeight: 400 }}>· M8 S61</span></h1>
           <p className="sub" style={{ marginBottom: 0 }}>Laporan harian & mingguan terbit otomatis; laporan bulanan dapat disusun kapan saja. Ringkasan eksekutif disusun SISTRA AGENT dari data.</p>
         </div>
-        {hasRole("pimpinan", "analis", "redaktur") && <div className="row">{["harian", "mingguan", "bulanan"].map((p) => (
+        {hasRole("pimpinan", "analis", "redaktur", "admin") && <div className="row">{["harian", "mingguan", "bulanan"].map((p) => (
           <button key={p} disabled={!!busy} onClick={() => run(p, async () => { try { const x = await api<{ id: number }>("/reports", { method: "POST", body: { period: p } }); list.reload(); setSel(x.id); setMsg({ kind: "ok", text: `Laporan ${p} disusun.` }); } catch (e) { setMsg({ kind: "error", text: (e as Error).message }); } })}>
             {busy === p ? "Menyusun…" : `+ ${p[0].toUpperCase() + p.slice(1)}`}</button>))}</div>}
       </div>
+      <details className="card no-print" open={help} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; if (o !== help) toggleHelp(o); }}>
+        <summary><b>Apa itu Laporan Berkala?</b></summary>
+        <div className="stack small" style={{ gap: 6, marginTop: 8 }}>
+          <div>Ringkasan komunikasi publik untuk pimpinan pada satu periode: seberapa banyak naskah disusun dan tayang, isu yang menonjol, dampak (IEKP), efektivitas sebaran konten, kanal dengan tayangan tertinggi, dan hal yang perlu perhatian.</div>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li><b>Harian</b> terbit otomatis setiap hari (data kemarin), <b>mingguan</b> setiap Senin (pekan lalu), <b>bulanan</b> setiap awal bulan (30 hari sebelumnya).</li>
+            <li>Tombol <b>+ Harian / + Mingguan / + Bulanan</b> menyusun laporan sekarang untuk hari ini, 7 hari terakhir, atau 30 hari terakhir.</li>
+            <li>Setiap laporan bisa diunduh sebagai <b>DOCX</b>, dicetak/PDF, ditayangkan dalam <b>mode presentasi</b>, atau dikirim ke <b>email pimpinan</b>.</li>
+            <li>Laporan pada periode tanpa naskah baru atau pengiriman ditandai <b>“tanpa aktivitas”</b> dan disembunyikan dari daftar secara bawaan.</li>
+          </ul>
+        </div>
+      </details>
       {msg && <Msg kind={msg.kind}>{msg.text}</Msg>}
       <div className="split" style={{ gridTemplateColumns: "minmax(0,.6fr) minmax(0,1.4fr)" }}>
         <div className="card table-wrap no-print">
-          <table><tbody>{list.data?.map((x) => (
+          <div className="row between small" style={{ padding: "4px 6px" }}>
+            <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} />Tampilkan laporan tanpa aktivitas</label>
+            {!showEmpty && hidden > 0 && <span className="muted">{hidden} disembunyikan</span>}
+          </div>
+          {list.data && !items.length && <div className="empty">Belum ada laporan. Gunakan tombol + Mingguan atau + Bulanan di atas.</div>}
+          <table><tbody>{items.map((x) => (
             <tr key={x.id} className={`clickable${sel === x.id ? " selected" : ""}`} onClick={() => setSel(x.id)}>
-              <td><b>{x.title}</b><div className="small muted">{x.auto ? "⚙ terbit otomatis" : `disusun ${x.author_name ?? ""}`} · {fmtDateTime(x.created_at)}</div></td>
+              <td><b>{x.title}</b><div className="small muted">{x.auto ? "⚙ terbit otomatis" : `disusun ${x.author_name ?? ""}`} · {fmtDateTime(x.created_at)}{x.empty ? " · " : ""}{x.empty && <span className="chip muted">tanpa aktivitas</span>}</div></td>
             </tr>
           ))}</tbody></table>
         </div>
@@ -138,6 +162,12 @@ export default function ReportsPage() {
                 <button className="sm primary" onClick={() => setPresent(true)}>▶ Mode presentasi</button>
               </div>
             </div>
+            {rEmpty && (
+              <Msg kind="info">
+                <b>Periode ini tidak ada naskah baru, penayangan, maupun pengiriman kanal.</b> Indikator bernilai nol memang sesuai datanya.
+                {latestFull && latestFull.id !== r.id && <> <button className="sm" onClick={() => setSel(latestFull.id)}>Buka laporan terbaru yang berisi →</button></>}
+              </Msg>
+            )}
             <div><div className="small muted">SISTRA · Laporan Berkala Komunikasi Publik · data contoh sintetis</div><h2 style={{ margin: "4px 0" }}>{r.title}</h2>
               <div className="small muted">Periode {fmtDate(r.period_start)} – {fmtDate(new Date(new Date(r.period_end).getTime() - 1).toISOString())}</div></div>
             <div><h3>Ringkasan eksekutif</h3><div style={{ whiteSpace: "pre-wrap" }}>{r.summary}</div></div>

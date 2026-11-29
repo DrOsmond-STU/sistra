@@ -370,11 +370,11 @@ function register_routes_kak_m8(Router $r): void
         current_user();
         ensure_scheduled_reports();
         send_json(array_map(fn($x) => ['id' => (int)$x['id'], 'period' => $x['period'], 'title' => $x['title'], 'period_start' => $x['period_start'], 'period_end' => $x['period_end'],
-            'auto' => (bool)$x['auto'], 'ai_mode' => $x['ai_mode'], 'created_at' => $x['created_at'], 'author_name' => user_name($x['created_by'] ? (int)$x['created_by'] : null)],
+            'auto' => (bool)$x['auto'], 'ai_mode' => $x['ai_mode'], 'created_at' => $x['created_at'], 'author_name' => user_name($x['created_by'] ? (int)$x['created_by'] : null), 'empty' => report_is_empty($x)],
             all('SELECT * FROM reports ORDER BY created_at DESC LIMIT 60')));
     });
     $r->add('POST', '/api/reports', function () {
-        $u = require_roles('pimpinan', 'analis', 'redaktur');
+        $u = require_roles('pimpinan', 'analis', 'redaktur', 'admin');
         $p = (string)(json_body()['period'] ?? ''); if (!in_array($p, ['harian', 'mingguan', 'bulanan'], true)) fail(422, 'Periode harus harian/mingguan/bulanan');
         $id = build_report($u, $p, false, microtime(true) + 86400);
         audit_record($u, 'laporan.buat', 'report', $id, ['periode' => $p]);
@@ -414,4 +414,13 @@ function report_docx_bytes(array $x, array $u, string $footer): string
             . docx_p('Perlu perhatian', true, 26) . docx_p(implode("\n", array_map(fn($a) => "• $a", $c['alerts'] ?? [])) ?: '-')
             . docx_p($footer . $u['full_name'] . ' (' . $u['username'] . ') · ' . now_iso(), false, 16, '6F6E69');
             return build_docx($xml);
+}
+
+/** Laporan tanpa aktivitas: tidak ada naskah disusun, tayang, maupun pengiriman kanal pada periodenya. */
+function report_is_empty(array $x): bool
+{
+    $c = jdec($x['content'], []);
+    $v = 0;
+    foreach (($c['kpi'] ?? []) as $k) if (in_array($k['label'] ?? '', ['Naskah disusun', 'Naskah tayang', 'Pengiriman kanal web'], true)) $v += (int)($k['value'] ?? 0);
+    return $v === 0 && (int)($c['effect']['kpi']['drafts'] ?? 0) === 0;
 }
