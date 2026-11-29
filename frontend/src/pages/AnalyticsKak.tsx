@@ -26,9 +26,11 @@ function HourChart({ data, height = 190 }: { data: Eng["series"]; height?: numbe
         <svg width={width} height={height} role="img" aria-label="Tayangan dan pembaca unik per jam">
           <g transform={`translate(${m.l},${m.t})`}>
             {ticks.map((t) => <g key={t}><line x1={0} x2={iw} y1={y(t)} y2={y(t)} stroke={t === 0 ? "var(--axis)" : "var(--grid)"} /><text x={-6} y={y(t)} dy="0.32em" textAnchor="end">{nf.format(t)}</text></g>)}
-            <path d={`${line("views")}L${iw},${ih}L0,${ih}Z`} fill="var(--seq)" opacity={0.12} />
-            <path d={line("views")} fill="none" stroke="var(--seq)" strokeWidth={2} />
-            <path d={line("uniques")} fill="none" stroke="var(--seq-2)" strokeWidth={2} strokeDasharray="4 3" />
+            {data.length > 0 && <>
+              <path d={`${line("views")}L${iw},${ih}L0,${ih}Z`} fill="var(--seq)" opacity={0.12} />
+              <path d={line("views")} fill="none" stroke="var(--seq)" strokeWidth={2} />
+              <path d={line("uniques")} fill="none" stroke="var(--seq-2)" strokeWidth={2} strokeDasharray="4 3" />
+            </>}
             {data.map((d, i) => (i % Math.max(1, Math.ceil(data.length / 8)) === 0 ? <text key={d.hour} x={x(i)} y={ih + 15} textAnchor="middle">{new Date(d.hour).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</text> : null))}
             {hd && hover !== null && <line x1={x(hover)} x2={x(hover)} y1={0} y2={ih} stroke="var(--axis)" />}
             <rect width={iw} height={ih} fill="transparent" onMouseMove={(e) => { const r = (e.currentTarget as SVGRectElement).getBoundingClientRect(); setHover(Math.max(0, Math.min(data.length - 1, Math.round(((e.clientX - r.left) / iw) * (data.length - 1))))); }} />
